@@ -1,2 +1,4 @@
 ﻿pypdf
 pytest
+sentence-transformers
+chromadb
