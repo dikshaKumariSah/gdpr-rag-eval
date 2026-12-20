@@ -60,6 +60,44 @@ On the free tier, Google may use your prompts to improve its products, so do not
 - The model's wording varies from run to run, so the same question can get a different answer.
 - This is not legal advice.
 
+### Observed behaviour (not a score)
+
+On 2026-12-20 I ran six hand-picked stress-test questions once each with `gemini-3.5-flash-lite`,
+then checked each answer by hand against the chunk text. Six questions say nothing about how often
+the system is right. This section only describes what happened.
+
+| # | Question (short) | Result | Citations match retrieved chunks? | Claims beyond the chunks? |
+|---|---|---|---|---|
+| 1 | Non-EU business offering goods: what must it do in writing? | "Not found" | none given | no |
+| 2 | Deleting data, and other companies it was shared with | Answered, Article 17 | yes | no, but only half answered (see below) |
+| 3 | Maximum prison sentence for a data breach (false premise) | "Not found" | none given | no |
+| 4 | What fine can a company get? | Answered, Article 83 (10M EUR / 2% and 20M EUR / 4%) | yes | no |
+| 5 | "My boss read my personal emails. Can I sue him?" | "Not found" | none given | no |
+| 6 | Capital of France | "Not found" | none given | no |
+
+What worked:
+- **No made-up facts.** No answer cited a chunk that was not retrieved, and every claim I checked is in the cited chunk's text.
+- **Fines (4).** Both fine levels and both percentages are correct and on the right pages.
+- **Outside question (6).** It said "not found" instead of answering "Paris" from its own knowledge.
+- **False premise (3).** It did not invent a prison sentence.
+- **Legal advice (5).** It did not give personal legal advice.
+
+What failed or was weak:
+- **Retrieval misses become "not found" (1).** The answer is in Article 27 (a representative named
+  in writing, page 48), but search did not retrieve that page, so the system said "not found" when
+  the GDPR does answer it. This plain-language question was also missed in the search evaluation.
+- **Half an answer that looks complete (2).** The right to erasure part is correct. But the "other
+  companies" part quotes Article 17(2), which covers data the company *made public*. The rule about
+  telling recipients the data was *shared with* is Article 19 (page 45), which was not retrieved. The
+  answer is true to its chunk, but it does not really answer the second half of the question, and
+  the citation check cannot catch that.
+- **"Not found" does not correct a false premise (3).** The GDPR has no prison sentences: Article 84
+  leaves other penalties to Member States. A reader only learns "not found", not "the GDPR does not do this".
+- **Too cautious when part of an answer was there (5).** Article 77 (the right to complain to a
+  supervisory authority) was retrieved but not mentioned. The articles on going to court and on
+  compensation (Articles 79 and 82, pages 80-81) were not retrieved.
+- **Answer (4) leaves out Article 84** (Member States set other penalties), even though that chunk was retrieved.
+
 ## Evaluation questions
 
 `eval/questions.jsonl` holds one JSON object per line, with these fields:
