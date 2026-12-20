@@ -1,6 +1,14 @@
 import pytest
 
-from build_index import CHUNK_SIZE, FIRST_PAGE, OVERLAP, check_safe_target, parse_args, select_pages
+from build_index import (
+    CHUNK_SIZE,
+    FIRST_PAGE,
+    OVERLAP,
+    check_safe_target,
+    describe_chunk_lengths,
+    parse_args,
+    select_pages,
+)
 from search import DB_PATH, PROJECT_ROOT, resolve_db_path
 
 PAGES = [{"page_number": n, "text": f"text {n}"} for n in range(1, 6)]  # pages 1..5
@@ -74,6 +82,41 @@ def test_other_chunk_size_into_a_new_folder_is_allowed():
 
 def test_default_chunk_size_into_default_folder_is_still_allowed():
     check_safe_target(1, DB_PATH, 800)  # no error
+
+
+# ---------- chunking option ----------
+
+def test_chunking_defaults_to_fixed():
+    assert parse_args([]).chunking == "fixed"
+
+
+def test_chunking_article_can_be_chosen():
+    assert parse_args(["--chunking", "article"]).chunking == "article"
+
+
+def test_unknown_chunking_is_rejected():
+    with pytest.raises(SystemExit):
+        parse_args(["--chunking", "semantic"])
+
+
+def test_article_chunking_into_default_folder_is_refused():
+    with pytest.raises(ValueError):
+        check_safe_target(1, DB_PATH, 800, "article")
+
+
+def test_article_chunking_into_a_new_folder_is_allowed():
+    check_safe_target(32, PROJECT_ROOT / "chroma_db_by_article", 800, "article")  # no error
+
+
+def test_describe_chunk_lengths():
+    chunks = [{"text": "a" * n} for n in (10, 20, 30, 1500)]
+    shortest, median, longest, too_long = describe_chunk_lengths(chunks)
+    assert (shortest, median, longest, too_long) == (10, 25.0, 1500, 1)
+
+
+def test_describe_chunk_lengths_odd_count():
+    chunks = [{"text": "a" * n} for n in (5, 7, 100)]
+    assert describe_chunk_lengths(chunks) == (5, 7, 100, 0)
 
 
 # ---------- command line / folder helpers ----------

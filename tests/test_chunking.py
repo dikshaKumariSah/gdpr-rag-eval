@@ -1,6 +1,15 @@
 import pytest
 
-from chunking import chunk_pages, split_text
+import json
+from pathlib import Path
+
+from chunking import (
+    ARTICLE_HEADING,
+    chunk_pages,
+    chunk_pages_by_article,
+    split_at_article_headings,
+    split_text,
+)
 
 
 # ---------- split_text: basic behaviour ----------
@@ -130,3 +139,83 @@ def test_every_chunk_has_the_three_expected_fields():
 
 def test_chunk_pages_with_no_pages():
     assert chunk_pages([], chunk_size=10, overlap=2) == []
+
+
+# ---------- cutting at Article headings ----------
+
+PAGE_TEXT = (
+    "end of the previous article. \n"
+    "Article 5 \n"
+    "Principles \n"
+    "1. text of five \n"
+    "Article 6 \n"
+    "Lawfulness \n"
+    "1. text of six, see Article 9(1) \n"
+)
+
+
+def test_split_starts_a_new_piece_at_each_heading():
+    pieces = split_at_article_headings(PAGE_TEXT)
+    assert len(pieces) == 3
+    assert pieces[0] == "end of the previous article."          # continuation piece
+    assert pieces[1].startswith("Article 5") and "text of five" in pieces[1]
+    assert pieces[2].startswith("Article 6") and "text of six" in pieces[2]
+
+
+def test_split_does_not_cut_at_references_inside_sentences():
+    # Only lines that are exactly "Article <number>" are headings. A line that merely
+    # ends with "Article 6", or contains "Article 89(1)", must not cut the text.
+    text = "Article 5\nsee Article 6\nand pursuant to Article 89(1) here\nArticle 7\nmore"
+    pieces = split_at_article_headings(text)
+    assert len(pieces) == 2
+    assert pieces[0] == "Article 5\nsee Article 6\nand pursuant to Article 89(1) here"
+    assert pieces[1] == "Article 7\nmore"
+
+
+def test_split_heading_at_the_very_start_gives_no_empty_first_piece():
+    pieces = split_at_article_headings("Article 1\nfirst\nArticle 2\nsecond")
+    assert [p.split("\n")[0] for p in pieces] == ["Article 1", "Article 2"]
+
+
+def test_split_page_without_headings_is_one_piece():
+    assert split_at_article_headings("just some text\nmore text") == ["just some text\nmore text"]
+
+
+def test_split_empty_or_blank_page_gives_no_pieces():
+    assert split_at_article_headings("") == []
+    assert split_at_article_headings("  \n \n") == []
+
+
+def test_chunk_pages_by_article_keeps_page_numbers_and_makes_unique_ids():
+    pages = [
+        {"page_number": 7, "text": PAGE_TEXT},
+        {"page_number": 8, "text": "Article 7\nbody"},
+        {"page_number": 9, "text": ""},
+    ]
+    chunks = chunk_pages_by_article(pages)
+    assert [c["page_number"] for c in chunks] == [7, 7, 7, 8]
+    ids = [c["chunk_id"] for c in chunks]
+    assert ids == ["p7_c0", "p7_c1", "p7_c2", "p8_c0"]
+    assert all(c["text"].strip() for c in chunks)
+    assert all(set(c) == {"chunk_id", "page_number", "text"} for c in chunks)
+
+
+def test_chunk_pages_by_article_with_no_pages():
+    assert chunk_pages_by_article([]) == []
+
+
+PAGES_JSON = Path(__file__).resolve().parent.parent / "data" / "pages.json"
+
+
+def test_real_gdpr_pages_have_headings_for_articles_1_to_99_in_order():
+    pages = json.loads(PAGES_JSON.read_text(encoding="utf-8"))
+    numbers = [int(n) for p in pages for n in ARTICLE_HEADING.findall(p["text"])]
+    assert numbers == list(range(1, 100))
+
+
+def test_real_gdpr_every_article_heading_starts_a_chunk():
+    pages = json.loads(PAGES_JSON.read_text(encoding="utf-8"))
+    chunks = chunk_pages_by_article([p for p in pages if p["page_number"] >= 32])
+    starting_with_heading = [c for c in chunks if ARTICLE_HEADING.match(c["text"])]
+    assert len(starting_with_heading) == 99
+    assert all(c["page_number"] >= 32 for c in chunks)

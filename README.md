@@ -50,6 +50,8 @@ top 5 chunks, model `all-MiniLM-L6-v2`. The locked split has not been run.
 | Experiment 2: chunk size 400 | 400 | 100 | from page 32 (Article 1) onwards | 674 | 20 | 12 | 60.0% | 16 | 80.0% |
 | Experiment 2: chunk size 1200 | 1200 | 100 | from page 32 (Article 1) onwards | 205 | 20 | 10 | 50.0% | 16 | 80.0% |
 | Experiment 3: re-ranker (top 20 -> top 5) | 800 | 100 | from page 32 (Article 1) onwards | 302 | 20 | 15 | 75.0% | 16 | 80.0% |
+| Experiment 4: split at Article headings | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 20 | 14 | 70.0% | 17 | 85.0% |
+| Experiment 4 + re-ranker (top 20 -> top 5) | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 20 | 13 | 65.0% | 15 | 75.0% |
 
 With only 20 questions, one question moves a score by 5 percentage points.
 The Experiment 2 rows change only the chunk size (everything else as in Experiment 1).
@@ -65,6 +67,18 @@ re-ranker can reach on the strict metric with this index.
 **Latency note.** Average time per question on this machine (CPU only, 20 tune questions,
 models already loaded, mean of 3 runs): about 0.06 s without the re-ranker and about 3.3 s with it
 (runs ranged 2.8 to 3.8 s), so roughly 60 times slower. Timings depend on the machine.
+
+Experiment 4 cuts each page at lines that are exactly "Article N" instead of every N characters
+(`python src/build_index.py --first-page 32 --chunking article --db-path chroma_db_by_article`).
+Chunks never cross a page, so an Article that runs over a page break is cut there too, and the
+text before the first heading on a page is its own chunk. It makes 148 chunks from pages 32 onwards.
+Chunk length varies a lot: shortest 60 characters, median 955, longest 4949, and 73 of the 148
+chunks are longer than 1000 characters. The embedding model reads at most 256 tokens, so the
+end of those long chunks is not embedded. Before re-ranking, the right page was somewhere in the
+top 20 for 19 of 20 questions (95.0%), against 16 of 20 for the fixed-size index. With this index
+the re-ranker scored lower than plain search (13/20 vs 14/20 strict). Average time per question was
+0.024 s without and 11.7 s with the re-ranker, from one run on a slower-than-usual machine, so do
+not compare it directly with the 3.3 s above.
 
 Reproduce:
 
