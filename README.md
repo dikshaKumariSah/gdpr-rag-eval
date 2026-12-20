@@ -36,6 +36,9 @@ pip install -r requirements.txt
    match one of the 5 retrieved chunks. If a cited pair was not retrieved, or the answer has no
    citations, the answer is marked **UNVERIFIED**.
 
+   <img width="1234" height="681" alt="image" src="https://github.com/user-attachments/assets/94838fe4-1be8-4690-9fb0-4204630682ff" />
+
+
 Setup: get a free key at https://aistudio.google.com/apikey and set it for the current PowerShell
 window only (`$env:GEMINI_API_KEY = "your-key"`). The key is read from the `GEMINI_API_KEY`
 environment variable only. It is never written to a file, and `.env` files are in `.gitignore`.
