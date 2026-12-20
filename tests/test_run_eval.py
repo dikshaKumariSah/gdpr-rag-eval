@@ -7,7 +7,17 @@ import pytest
 EVAL_DIR = Path(__file__).resolve().parent.parent / "eval"
 sys.path.insert(0, str(EVAL_DIR))
 
-from run_eval import calculate_hit_rate, evaluate, is_hit, load_questions  # noqa: E402
+import json  # noqa: E402
+
+from run_eval import (  # noqa: E402
+    calculate_hit_rate,
+    evaluate,
+    is_hit,
+    load_questions,
+    parse_args,
+    run,
+    select_split,
+)
 
 
 # ---------- is_hit ----------
@@ -85,5 +95,85 @@ def test_real_questions_file_has_required_fields():
     questions = load_questions(EVAL_DIR / "questions.jsonl")
     assert len(questions) > 0
     for q in questions:
-        assert {"id", "question", "expected_answer", "source_page", "source_article"} <= set(q)
+        assert {"id", "question", "expected_answer", "source_page", "source_article", "split"} <= set(q)
         assert isinstance(q["source_page"], int)
+        assert q["split"] in ("tune", "locked")
+
+
+def test_real_questions_file_split_layout():
+    questions = load_questions(EVAL_DIR / "questions.jsonl")
+    split_of = {q["id"]: q["split"] for q in questions}
+    assert len(questions) == 30
+    assert all(split_of[f"d{i:03d}"] == "tune" for i in range(1, 21))
+    assert all(split_of[f"d{i:03d}"] == "locked" for i in range(21, 31))
+
+
+# ---------- the --split option ----------
+
+def test_split_defaults_to_tune():
+    assert parse_args([]).split == "tune"
+
+
+def test_split_locked_must_be_asked_for():
+    assert parse_args(["--split", "locked"]).split == "locked"
+
+
+def test_unknown_split_is_rejected():
+    with pytest.raises(SystemExit):
+        parse_args(["--split", "test"])
+
+
+MIXED = [
+    {"id": "a", "question": "QA", "source_page": 1, "split": "tune"},
+    {"id": "b", "question": "QB", "source_page": 2, "split": "locked"},
+    {"id": "c", "question": "QC", "source_page": 3, "split": "tune"},
+]
+
+
+def test_select_split_keeps_only_that_split():
+    assert [q["id"] for q in select_split(MIXED, "tune")] == ["a", "c"]
+    assert [q["id"] for q in select_split(MIXED, "locked")] == ["b"]
+
+
+def test_select_split_rejects_question_without_split():
+    with pytest.raises(ValueError):
+        select_split([{"id": "x", "question": "Q"}], "tune")
+
+
+def test_select_split_rejects_unknown_split_value():
+    with pytest.raises(ValueError):
+        select_split([{"id": "x", "question": "Q", "split": "test"}], "tune")
+
+
+def test_select_split_rejects_unknown_split_argument():
+    with pytest.raises(ValueError):
+        select_split(MIXED, "test")
+
+
+def _mixed_file(tmp_path):
+    file = tmp_path / "q.jsonl"
+    file.write_text("\n".join(json.dumps(q) for q in MIXED) + "\n", encoding="utf-8")
+    return file
+
+
+def test_default_run_never_searches_locked_questions(tmp_path):
+    searched = []
+
+    def spy(question, k):
+        searched.append(question)
+        return [{"page_number": 1}]
+
+    run("tune", spy, questions_path=_mixed_file(tmp_path))
+    assert searched == ["QA", "QC"]  # QB is locked and was never searched
+
+
+def test_locked_run_searches_only_locked_questions(tmp_path):
+    searched = []
+
+    def spy(question, k):
+        searched.append(question)
+        return [{"page_number": 2}]
+
+    results = run("locked", spy, questions_path=_mixed_file(tmp_path))
+    assert searched == ["QB"]
+    assert results[0]["hit"] is True

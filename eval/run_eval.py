@@ -1,13 +1,18 @@
 """Measure retrieval quality: is the right page among the top 5 results?
 
 Run it from the project root (after building the index):
-    python eval/run_eval.py
+    python eval/run_eval.py                  # the "tune" questions (default)
+    python eval/run_eval.py --split locked   # the "locked" questions
+
+The "locked" questions are a final exam. Do not look at them while tuning:
+they only run when you pass --split locked yourself.
 
 For each question in eval/questions.jsonl we call search(), then check whether
 the question's source_page is one of the pages of the top 5 chunks.
     hit rate = (questions where the page was found) / (all questions)
 """
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -17,6 +22,8 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))  # so "from search import ..." wor
 
 QUESTIONS_PATH = PROJECT_ROOT / "eval" / "questions.jsonl"
 TOP_K = 5
+SPLITS = ("tune", "locked")
+DEFAULT_SPLIT = "tune"  # the locked split must always be asked for explicitly
 
 
 def load_questions(path):
@@ -63,12 +70,41 @@ def evaluate(questions, search_fn, k=TOP_K):
     return results
 
 
-def main():
+def parse_args(argv=None):
+    """Read the command line. --split is optional and defaults to "tune"."""
+    parser = argparse.ArgumentParser(description="Measure retrieval hit rate.")
+    parser.add_argument(
+        "--split",
+        choices=SPLITS,
+        default=DEFAULT_SPLIT,
+        help="which questions to run (default: tune). 'locked' is the final exam.",
+    )
+    return parser.parse_args(argv)
+
+
+def select_split(questions, split):
+    """Keep only the questions whose "split" field equals `split`."""
+    if split not in SPLITS:
+        raise ValueError(f"unknown split {split!r}, expected one of {SPLITS}")
+    for q in questions:
+        if q.get("split") not in SPLITS:
+            raise ValueError(f"question {q.get('id')} has a missing or unknown split: {q.get('split')!r}")
+    return [q for q in questions if q["split"] == split]
+
+
+def run(split, search_fn, questions_path=QUESTIONS_PATH, k=TOP_K):
+    """Pick the questions of one split FIRST, then search only for those."""
+    questions = select_split(load_questions(questions_path), split)
+    return evaluate(questions, search_fn, k=k)
+
+
+def main(argv=None):
+    args = parse_args(argv)
     from search import search  # loaded here so tests can import this file quickly
 
-    questions = load_questions(QUESTIONS_PATH)
-    results = evaluate(questions, lambda text, k: search(text, k=k), k=TOP_K)
+    results = run(args.split, lambda text, k: search(text, k=k))
 
+    print(f"Split: {args.split}")
     hit_rate = calculate_hit_rate(results)
     hits = sum(1 for r in results if r["hit"])
     print(f"Hit rate @{TOP_K}: {hits}/{len(results)} = {hit_rate:.1%}")
