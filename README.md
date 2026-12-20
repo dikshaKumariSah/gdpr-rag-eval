@@ -139,6 +139,7 @@ which is the locked split, run once at the end.
 | Experiment 4: split at Article headings | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 20 | 14 | 70.0% | 17 | 85.0% |
 | Experiment 4 + re-ranker (top 20 -> top 5) | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 20 | 13 | 65.0% | 15 | 75.0% |
 | Experiment 5: Article headings, cut to at most 1000 chars | by Article, max 1000 chars (median 884) | none | from page 32 (Article 1) onwards | 283 | 20 | 12 | 60.0% | 16 | 80.0% |
+| Experiment 6: Article split + plain-language summaries (embed summary + text, no re-ranker) | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 20 | 15 | 75.0% | 17 | 85.0% |
 | Final: locked, 10 questions, run once (Article split from Experiment 4, no re-ranker) | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 10 | 7 | 70.0% | 8 | 80.0% |
 
 With only 20 questions, one question moves a score by 5 percentage points.
@@ -176,6 +177,17 @@ on page 32, before "Article 1", has no Article number). It makes 283 chunks, sho
 median 884, longest 999 characters, none over 1000. It was scored without the re-ranker only.
 Strict dropped from 14/20 (Experiment 4) to 12/20 and lenient from 17/20 to 16/20, so capping
 the length did not help on these 20 questions; it matches the fixed-size 800 result on strict.
+
+Experiment 6 adds a 1-2 sentence plain-language summary to each of the 148 Article-split chunks
+(`data/summaries.json`). **The summaries were written by Claude (an AI) by reading each chunk, not
+by a person and not through an API, and they may contain mistakes** (one overstated claim was found
+and fixed when 5 random summaries were checked). They were written without looking at the `locked2`
+questions. Each chunk is embedded as "summary + original text" (summary first), but the index stores
+and returns the original text, page and Article number
+(`python src/build_index.py --first-page 32 --chunking article --with-summaries --db-path chroma_db_by_article_summaries`).
+On the tune split without the re-ranker: strict 15/20 (Experiment 4: 14/20), lenient 17/20 (same),
+right page in the top 20 for 19/20 (same). That is one more question on strict, on 20 questions,
+so it is not strong evidence of an improvement.
 
 **Final measurement (locked split, run once).** After the experiments above, the 10 locked
 questions (d021 to d030) were run a single time with the Experiment 4 index (Article split, not

@@ -11,6 +11,9 @@ Run it from the project root (takes a little while the first time):
               Articles into pieces of at most --max-chars (--chunk-size is not used).
 --max-chars:  the cap for "article-capped" (default 1000).
 --db-path:    the folder to save the index in (default chroma_db).
+--with-summaries: embed "plain summary + original text" for each chunk (summaries from
+              data/summaries.json). Only the embedding changes: the original text is stored.
+              Needs --chunking article --first-page 32 (the chunks the summaries were written for).
 
 Running it again deletes the old index in that folder and builds a new one.
 """
@@ -19,6 +22,7 @@ import argparse
 import json
 
 from chunking import ARTICLE_MAX_CHARS, chunk_pages, chunk_pages_by_article, chunk_pages_by_article_capped
+from summaries import load_summaries, texts_to_embed
 from search import COLLECTION_NAME, DB_PATH, MODEL_NAME, PROJECT_ROOT, resolve_db_path
 
 PAGES_PATH = PROJECT_ROOT / "data" / "pages.json"
@@ -51,6 +55,13 @@ def check_safe_target(first_page, db_path, chunk_size=CHUNK_SIZE, chunking=DEFAU
         )
 
 
+def check_summaries_option(with_summaries, first_page, chunking):
+    """The summaries were written for the Article split from page 32; refuse anything else."""
+    if with_summaries and (chunking != "article" or first_page != 32):
+        raise ValueError("--with-summaries needs --chunking article and --first-page 32, "
+                         "the chunks the summaries were written for.")
+
+
 def chunk_metadata(chunk):
     """What we store next to each chunk in ChromaDB. ChromaDB cannot store None,
     so the article number is only included when the chunk has one."""
@@ -69,12 +80,13 @@ def describe_chunk_lengths(chunks, limit=1000):
 
 
 def main(first_page=FIRST_PAGE, db_path=DB_PATH, chunk_size=CHUNK_SIZE, chunking=DEFAULT_CHUNKING,
-         max_chars=ARTICLE_MAX_CHARS):
+         max_chars=ARTICLE_MAX_CHARS, with_summaries=False):
     # These two imports are slow, so they happen here and not at the top of the file.
     import chromadb
     from sentence_transformers import SentenceTransformer
 
     check_safe_target(first_page, db_path, chunk_size, chunking)
+    check_summaries_option(with_summaries, first_page, chunking)
 
     # Step 1: load the pages, keep the ones we want, and cut them into chunks.
     with open(PAGES_PATH, encoding="utf-8") as f:
@@ -97,7 +109,8 @@ def main(first_page=FIRST_PAGE, db_path=DB_PATH, chunk_size=CHUNK_SIZE, chunking
     # Step 2: turn every chunk's text into an embedding.
     # The first run downloads the model from the internet (needs a connection).
     model = SentenceTransformer(MODEL_NAME)
-    texts = [c["text"] for c in chunks]
+    # With summaries, the embedded text is "summary + original text"; the stored text stays the original.
+    texts = texts_to_embed(chunks, load_summaries()) if with_summaries else [c["text"] for c in chunks]
     embeddings = model.encode(texts, batch_size=32, show_progress_bar=True, normalize_embeddings=True)
 
     # Step 3: save chunks + embeddings in ChromaDB (a folder on disk).
@@ -132,6 +145,8 @@ def parse_args(argv=None):
                              "article-capped = Article headings, then long Articles cut to --max-chars")
     parser.add_argument("--max-chars", type=int, default=ARTICLE_MAX_CHARS,
                         help="cap per chunk for article-capped (default: 1000)")
+    parser.add_argument("--with-summaries", action="store_true",
+                        help="embed 'summary + original text' (needs --chunking article --first-page 32)")
     parser.add_argument("--db-path", default=None,
                         help="folder for the index (default: chroma_db)")
     return parser.parse_args(argv)
@@ -140,4 +155,5 @@ def parse_args(argv=None):
 if __name__ == "__main__":
     args = parse_args()
     main(first_page=args.first_page, db_path=resolve_db_path(args.db_path),
-         chunk_size=args.chunk_size, chunking=args.chunking, max_chars=args.max_chars)
+         chunk_size=args.chunk_size, chunking=args.chunking, max_chars=args.max_chars,
+         with_summaries=args.with_summaries)
