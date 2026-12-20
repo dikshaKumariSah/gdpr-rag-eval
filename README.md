@@ -115,8 +115,9 @@ What failed or was weak:
 avoid terms like "controller" or "data subject", and avoid Articles already seen in tests
 (17, 19, 25, 27, 28, 33, 83). Each `expected_answer` was checked to appear word for word on its
 `source_page` in `data/pages.json`, ignoring line breaks. As with `locked`, it is never run by default:
-only `--split locked2` runs it. Note: d032's expected text (Article 13, page 41) also appears in
-Article 14 on page 42.
+only `--split locked2` runs it. d032 was first an Article 13 question, but its expected text also
+appears in Article 14 on page 42, so it was swapped for an Article 88 question before any run. Its
+answer text appears only on page 84.
 
 ## Results
 
