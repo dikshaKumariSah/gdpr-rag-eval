@@ -79,6 +79,11 @@ def parse_args(argv=None):
         default=DEFAULT_SPLIT,
         help="which questions to run (default: tune). 'locked' is the final exam.",
     )
+    parser.add_argument(
+        "--db-path",
+        default=None,
+        help="index folder to search (default: chroma_db), e.g. chroma_db_from_article1",
+    )
     return parser.parse_args(argv)
 
 
@@ -102,9 +107,9 @@ def main(argv=None):
     args = parse_args(argv)
     from search import search  # loaded here so tests can import this file quickly
 
-    results = run(args.split, lambda text, k: search(text, k=k))
+    results = run(args.split, lambda text, k: search(text, k=k, db_path=args.db_path))
 
-    print(f"Split: {args.split}")
+    print(f"Split: {args.split}   Index: {args.db_path or 'chroma_db (default)'}")
     hit_rate = calculate_hit_rate(results)
     hits = sum(1 for r in results if r["hit"])
     print(f"Hit rate @{TOP_K}: {hits}/{len(results)} = {hit_rate:.1%}")

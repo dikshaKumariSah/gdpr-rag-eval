@@ -1,0 +1,65 @@
+import pytest
+
+from build_index import FIRST_PAGE, check_safe_target, parse_args, select_pages
+from search import DB_PATH, PROJECT_ROOT, resolve_db_path
+
+PAGES = [{"page_number": n, "text": f"text {n}"} for n in range(1, 6)]  # pages 1..5
+
+
+# ---------- select_pages ----------
+
+def test_first_page_default_is_one():
+    assert FIRST_PAGE == 1
+    assert parse_args([]).first_page == 1
+
+
+def test_first_page_one_keeps_every_page():
+    assert [p["page_number"] for p in select_pages(PAGES, 1)] == [1, 2, 3, 4, 5]
+
+
+def test_first_page_skips_earlier_pages():
+    assert [p["page_number"] for p in select_pages(PAGES, 3)] == [3, 4, 5]
+
+
+def test_page_numbers_and_text_are_not_changed():
+    assert select_pages(PAGES, 4)[0] == {"page_number": 4, "text": "text 4"}
+
+
+def test_first_page_past_the_end_raises():
+    with pytest.raises(ValueError):
+        select_pages(PAGES, 6)
+
+
+@pytest.mark.parametrize("bad", [0, -3])
+def test_first_page_below_one_raises(bad):
+    with pytest.raises(ValueError):
+        select_pages(PAGES, bad)
+
+
+# ---------- protecting the baseline index ----------
+
+def test_partial_index_into_default_folder_is_refused():
+    with pytest.raises(ValueError):
+        check_safe_target(32, DB_PATH)
+
+
+def test_full_index_into_default_folder_is_allowed():
+    check_safe_target(1, DB_PATH)  # no error
+
+
+def test_partial_index_into_a_new_folder_is_allowed():
+    check_safe_target(32, PROJECT_ROOT / "chroma_db_from_article1")  # no error
+
+
+# ---------- command line / folder helpers ----------
+
+def test_command_line_options():
+    args = parse_args(["--first-page", "32", "--db-path", "chroma_db_from_article1"])
+    assert args.first_page == 32
+    assert args.db_path == "chroma_db_from_article1"
+
+
+def test_resolve_db_path_default_relative_and_absolute(tmp_path):
+    assert resolve_db_path(None) == DB_PATH
+    assert resolve_db_path("my_index") == PROJECT_ROOT / "my_index"
+    assert resolve_db_path(tmp_path) == tmp_path

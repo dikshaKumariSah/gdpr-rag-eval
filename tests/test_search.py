@@ -69,6 +69,13 @@ def test_search_embeds_the_question_text():
     assert model.seen_texts == ["What is a controller?"]
 
 
+def test_search_with_missing_index_folder_raises_clearly(tmp_path):
+    missing = tmp_path / "no_such_index"
+    with pytest.raises(FileNotFoundError):
+        search("anything", k=3, model=FakeModel(), db_path=missing)
+    assert not missing.exists()  # and it did not quietly create an empty folder
+
+
 @pytest.mark.parametrize("bad_k", [0, -1])
 def test_search_rejects_bad_k(bad_k):
     with pytest.raises(ValueError):

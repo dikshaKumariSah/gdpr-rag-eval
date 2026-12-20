@@ -34,4 +34,22 @@ pip install -r requirements.txt
 
 ## Results
 
-_To be filled with real measured numbers after the evaluation phases._
+Measured with `python eval/run_eval.py` on the **tune** split (20 questions),
+top 5 chunks, model `all-MiniLM-L6-v2`. A question is a hit if its `source_page`
+is among the pages of the 5 retrieved chunks. The locked split has not been run.
+
+| Experiment | Chunk size | Overlap | Pages indexed | Chunks | Questions | Hits @5 | Hit rate @5 |
+|---|---|---|---|---|---|---|---|
+| Baseline | 800 | 100 | all (1-88) | 543 | 20 | 10 | 50.0% |
+| Experiment 1: skip recitals | 800 | 100 | from page 32 (Article 1) onwards | 302 | 20 | 12 | 60.0% |
+
+With only 20 questions, one question moves the score by 5 percentage points.
+
+Reproduce:
+
+```powershell
+python src/build_index.py
+python src/build_index.py --first-page 32 --db-path chroma_db_from_article1
+python eval/run_eval.py
+python eval/run_eval.py --db-path chroma_db_from_article1
+```

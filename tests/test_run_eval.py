@@ -118,6 +118,11 @@ def test_split_locked_must_be_asked_for():
     assert parse_args(["--split", "locked"]).split == "locked"
 
 
+def test_db_path_defaults_to_none_and_can_be_set():
+    assert parse_args([]).db_path is None
+    assert parse_args(["--db-path", "chroma_db_from_article1"]).db_path == "chroma_db_from_article1"
+
+
 def test_unknown_split_is_rejected():
     with pytest.raises(SystemExit):
         parse_args(["--split", "test"])

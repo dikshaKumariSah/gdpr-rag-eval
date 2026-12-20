@@ -17,7 +17,7 @@ MODEL_NAME = "all-MiniLM-L6-v2"
 
 # Loading the model is slow, so we load it once and reuse it.
 _model = None
-_collection = None
+_collections = {}  # one opened collection per database folder
 
 
 def _get_model():
@@ -29,14 +29,28 @@ def _get_model():
     return _model
 
 
-def _get_collection():
-    global _collection
-    if _collection is None:
+def resolve_db_path(db_path=None):
+    """Which database folder to use. None means the default (chroma_db).
+
+    A relative folder name is understood as relative to the project root.
+    """
+    if db_path is None:
+        return DB_PATH
+    db_path = Path(db_path)
+    return db_path if db_path.is_absolute() else PROJECT_ROOT / db_path
+
+
+def _get_collection(db_path=None):
+    path = resolve_db_path(db_path)
+    if not path.exists():
+        # Without this check, ChromaDB would quietly create an empty folder.
+        raise FileNotFoundError(f"No index found at {path}. Run src/build_index.py first.")
+    if path not in _collections:
         import chromadb  # imported late on purpose
 
-        client = chromadb.PersistentClient(path=str(DB_PATH))
-        _collection = client.get_collection(COLLECTION_NAME)
-    return _collection
+        client = chromadb.PersistentClient(path=str(path))
+        _collections[path] = client.get_collection(COLLECTION_NAME)
+    return _collections[path]
 
 
 def format_results(raw):
@@ -63,11 +77,12 @@ def format_results(raw):
     return results
 
 
-def search(question, k=5, model=None, collection=None):
+def search(question, k=5, model=None, collection=None, db_path=None):
     """Return the top k chunks for a question, best match first.
 
     model and collection are optional. Normally you leave them out and the real
     ones are loaded. The tests pass in small fake ones instead.
+    db_path picks which index folder to search (default: chroma_db).
     """
     if k <= 0:
         raise ValueError("k must be greater than 0")
@@ -75,7 +90,7 @@ def search(question, k=5, model=None, collection=None):
     if model is None:
         model = _get_model()
     if collection is None:
-        collection = _get_collection()
+        collection = _get_collection(db_path)
 
     # normalize_embeddings=True must match what build_index.py did.
     question_embedding = model.encode([question], normalize_embeddings=True).tolist()
