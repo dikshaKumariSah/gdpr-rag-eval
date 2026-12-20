@@ -5,6 +5,7 @@ from build_index import (
     FIRST_PAGE,
     OVERLAP,
     check_safe_target,
+    chunk_metadata,
     describe_chunk_lengths,
     parse_args,
     select_pages,
@@ -106,6 +107,28 @@ def test_article_chunking_into_default_folder_is_refused():
 
 def test_article_chunking_into_a_new_folder_is_allowed():
     check_safe_target(32, PROJECT_ROOT / "chroma_db_by_article", 800, "article")  # no error
+
+
+def test_article_capped_chunking_and_cap_options():
+    assert parse_args(["--chunking", "article-capped"]).chunking == "article-capped"
+    assert parse_args([]).max_chars == 1000
+    assert parse_args(["--max-chars", "600"]).max_chars == 600
+
+
+def test_article_capped_chunking_into_default_folder_is_refused():
+    with pytest.raises(ValueError):
+        check_safe_target(1, DB_PATH, 800, "article-capped")
+
+
+def test_chunk_metadata_keeps_page_and_article():
+    chunk = {"chunk_id": "p9_c0", "page_number": 9, "article": 5, "text": "x"}
+    assert chunk_metadata(chunk) == {"page_number": 9, "article": 5}
+
+
+def test_chunk_metadata_leaves_out_a_missing_article():
+    # ChromaDB cannot store None, so the key must be absent.
+    assert chunk_metadata({"page_number": 9, "article": None}) == {"page_number": 9}
+    assert chunk_metadata({"page_number": 9}) == {"page_number": 9}
 
 
 def test_describe_chunk_lengths():

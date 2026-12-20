@@ -7,7 +7,9 @@ Run it from the project root (takes a little while the first time):
 --first-page: the first PDF page to index (default 1 = every page).
 --chunk-size: characters per chunk (default 800). The overlap stays at 100.
 --chunking:   "fixed" (default) cuts every N characters; "article" cuts at Article
-              headings (then --chunk-size is not used).
+              headings; "article-capped" cuts at Article headings and then splits long
+              Articles into pieces of at most --max-chars (--chunk-size is not used).
+--max-chars:  the cap for "article-capped" (default 1000).
 --db-path:    the folder to save the index in (default chroma_db).
 
 Running it again deletes the old index in that folder and builds a new one.
@@ -16,14 +18,14 @@ Running it again deletes the old index in that folder and builds a new one.
 import argparse
 import json
 
-from chunking import chunk_pages, chunk_pages_by_article
+from chunking import ARTICLE_MAX_CHARS, chunk_pages, chunk_pages_by_article, chunk_pages_by_article_capped
 from search import COLLECTION_NAME, DB_PATH, MODEL_NAME, PROJECT_ROOT, resolve_db_path
 
 PAGES_PATH = PROJECT_ROOT / "data" / "pages.json"
 CHUNK_SIZE = 800
 OVERLAP = 100
 FIRST_PAGE = 1  # default: index every page
-CHUNKINGS = ("fixed", "article")
+CHUNKINGS = ("fixed", "article", "article-capped")
 DEFAULT_CHUNKING = "fixed"
 BATCH_SIZE = 500  # add to the database in small groups, not all at once
 
@@ -49,6 +51,15 @@ def check_safe_target(first_page, db_path, chunk_size=CHUNK_SIZE, chunking=DEFAU
         )
 
 
+def chunk_metadata(chunk):
+    """What we store next to each chunk in ChromaDB. ChromaDB cannot store None,
+    so the article number is only included when the chunk has one."""
+    metadata = {"page_number": chunk["page_number"]}
+    if chunk.get("article") is not None:
+        metadata["article"] = chunk["article"]
+    return metadata
+
+
 def describe_chunk_lengths(chunks, limit=1000):
     """Return (shortest, median, longest, how many are longer than `limit`) in characters."""
     lengths = sorted(len(c["text"]) for c in chunks)
@@ -57,7 +68,8 @@ def describe_chunk_lengths(chunks, limit=1000):
     return lengths[0], median, lengths[-1], sum(1 for n in lengths if n > limit)
 
 
-def main(first_page=FIRST_PAGE, db_path=DB_PATH, chunk_size=CHUNK_SIZE, chunking=DEFAULT_CHUNKING):
+def main(first_page=FIRST_PAGE, db_path=DB_PATH, chunk_size=CHUNK_SIZE, chunking=DEFAULT_CHUNKING,
+         max_chars=ARTICLE_MAX_CHARS):
     # These two imports are slow, so they happen here and not at the top of the file.
     import chromadb
     from sentence_transformers import SentenceTransformer
@@ -71,6 +83,9 @@ def main(first_page=FIRST_PAGE, db_path=DB_PATH, chunk_size=CHUNK_SIZE, chunking
     if chunking == "article":
         chunks = chunk_pages_by_article(pages)
         how = "split at Article headings"
+    elif chunking == "article-capped":
+        chunks = chunk_pages_by_article_capped(pages, max_chars=max_chars)
+        how = f"split at Article headings, long Articles cut to at most {max_chars} characters"
     else:
         chunks = chunk_pages(pages, chunk_size=chunk_size, overlap=OVERLAP)
         how = f"size {chunk_size}, overlap {OVERLAP}"
@@ -100,7 +115,7 @@ def main(first_page=FIRST_PAGE, db_path=DB_PATH, chunk_size=CHUNK_SIZE, chunking
             ids=[c["chunk_id"] for c in batch],
             documents=[c["text"] for c in batch],
             embeddings=embeddings[start:start + BATCH_SIZE].tolist(),
-            metadatas=[{"page_number": c["page_number"]} for c in batch],
+            metadatas=[chunk_metadata(c) for c in batch],
         )
 
     print(f"Saved {collection.count()} chunks to {db_path}")
@@ -113,7 +128,10 @@ def parse_args(argv=None):
     parser.add_argument("--chunk-size", type=int, default=CHUNK_SIZE,
                         help="characters per chunk (default: 800); overlap stays at 100")
     parser.add_argument("--chunking", choices=CHUNKINGS, default=DEFAULT_CHUNKING,
-                        help="fixed (default) = every N characters; article = cut at Article headings")
+                        help="fixed (default) = every N characters; article = cut at Article headings; "
+                             "article-capped = Article headings, then long Articles cut to --max-chars")
+    parser.add_argument("--max-chars", type=int, default=ARTICLE_MAX_CHARS,
+                        help="cap per chunk for article-capped (default: 1000)")
     parser.add_argument("--db-path", default=None,
                         help="folder for the index (default: chroma_db)")
     return parser.parse_args(argv)
@@ -122,4 +140,4 @@ def parse_args(argv=None):
 if __name__ == "__main__":
     args = parse_args()
     main(first_page=args.first_page, db_path=resolve_db_path(args.db_path),
-         chunk_size=args.chunk_size, chunking=args.chunking)
+         chunk_size=args.chunk_size, chunking=args.chunking, max_chars=args.max_chars)

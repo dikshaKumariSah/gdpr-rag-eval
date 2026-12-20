@@ -82,6 +82,7 @@ def format_results(raw):
             {
                 "chunk_id": chunk_id,
                 "page_number": meta["page_number"],
+                "article": meta.get("article"),  # None for indexes built without Article numbers
                 "text": text,
                 "distance": distance,  # smaller = more similar
             }

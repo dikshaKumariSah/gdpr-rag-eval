@@ -5,9 +5,13 @@ from pathlib import Path
 
 from chunking import (
     ARTICLE_HEADING,
+    ARTICLE_MAX_CHARS,
     chunk_pages,
     chunk_pages_by_article,
+    chunk_pages_by_article_capped,
     split_at_article_headings,
+    split_at_article_headings_numbered,
+    split_long_text,
     split_text,
 )
 
@@ -219,3 +223,107 @@ def test_real_gdpr_every_article_heading_starts_a_chunk():
     starting_with_heading = [c for c in chunks if ARTICLE_HEADING.match(c["text"])]
     assert len(starting_with_heading) == 99
     assert all(c["page_number"] >= 32 for c in chunks)
+
+
+# ---------- splitting a long text between lines ----------
+
+def test_default_cap_is_1000_characters():
+    assert ARTICLE_MAX_CHARS == 1000
+
+
+def test_split_long_text_short_text_is_one_piece():
+    assert split_long_text("line one\nline two", 100) == ["line one\nline two"]
+
+
+def test_split_long_text_packs_whole_lines_under_the_cap():
+    text = "\n".join(["aaaa"] * 6)  # six lines of 4 characters
+    pieces = split_long_text(text, 10)  # two lines fit (9 chars), three do not (14)
+    assert pieces == ["aaaa\naaaa", "aaaa\naaaa", "aaaa\naaaa"]
+
+
+def test_split_long_text_never_cuts_inside_a_line_that_fits():
+    lines = [f"line number {i:02d}" for i in range(30)]
+    pieces = split_long_text("\n".join(lines), 80)
+    assert len(pieces) > 1
+    assert all(len(p) <= 80 for p in pieces)
+    assert all(line in lines for p in pieces for line in p.split("\n"))
+
+
+def test_split_long_text_cuts_a_single_overlong_line_by_characters():
+    assert split_long_text("x" * 25, 10) == ["x" * 10, "x" * 10, "x" * 5]
+
+
+def test_split_long_text_loses_no_text():
+    text = "\n".join(f"some words on line {i}" for i in range(40))
+    pieces = split_long_text(text, 120)
+    assert "".join("".join(p.split()) for p in pieces) == "".join(text.split())
+
+
+def test_split_long_text_blank_text_gives_no_pieces():
+    assert split_long_text("", 10) == []
+    assert split_long_text("  \n \n", 10) == []
+
+
+@pytest.mark.parametrize("bad", [0, -5])
+def test_split_long_text_bad_cap_raises(bad):
+    with pytest.raises(ValueError):
+        split_long_text("text", bad)
+
+
+# ---------- numbered pieces and capped Article chunks ----------
+
+def test_numbered_split_gives_article_numbers_and_none_for_the_continuation():
+    pairs = split_at_article_headings_numbered("tail\nArticle 5\nbody five\nArticle 6\nbody six")
+    assert [n for n, _ in pairs] == [None, 5, 6]
+    assert pairs[1][1] == "Article 5\nbody five"
+
+
+CAPPED_PAGES = [
+    {"page_number": 3, "text": "intro before any article\nArticle 1\nline a\nline b\n"},
+    {"page_number": 4, "text": "line c, still Article 1\nArticle 2\nline d\n"},
+]
+
+
+def test_capped_every_piece_keeps_its_page_and_article_number():
+    chunks = chunk_pages_by_article_capped(CAPPED_PAGES, max_chars=1000)
+    assert [(c["page_number"], c["article"]) for c in chunks] == [(3, None), (3, 1), (4, 1), (4, 2)]
+    assert [c["chunk_id"] for c in chunks] == ["p3_c0", "p3_c1", "p4_c0", "p4_c1"]
+    assert all(set(c) == {"chunk_id", "page_number", "article", "text"} for c in chunks)
+
+
+def test_capped_long_article_is_split_and_every_part_keeps_page_and_article():
+    body = "\n".join(f"line number {i:02d}" for i in range(30))
+    pages = [{"page_number": 5, "text": "Article 7\n" + body}]
+    chunks = chunk_pages_by_article_capped(pages, max_chars=100)
+    assert len(chunks) > 1
+    assert all(len(c["text"]) <= 100 for c in chunks)
+    assert all(c["page_number"] == 5 and c["article"] == 7 for c in chunks)
+    assert len({c["chunk_id"] for c in chunks}) == len(chunks)
+    assert chunks[0]["text"].startswith("Article 7")
+
+
+def test_capped_with_no_pages_or_blank_pages():
+    assert chunk_pages_by_article_capped([]) == []
+    assert chunk_pages_by_article_capped([{"page_number": 1, "text": "  \n"}]) == []
+
+
+def _real_pages_from_32():
+    pages = json.loads(PAGES_JSON.read_text(encoding="utf-8"))
+    return [p for p in pages if p["page_number"] >= 32]
+
+
+def test_real_gdpr_capped_chunks_respect_the_cap_and_keep_numbers():
+    chunks = chunk_pages_by_article_capped(_real_pages_from_32(), max_chars=1000)
+    assert all(len(c["text"]) <= 1000 for c in chunks)
+    assert {c["article"] for c in chunks if c["article"] is not None} == set(range(1, 100))
+    # Only the text before "Article 1" (on page 32) has no Article number.
+    assert [c["page_number"] for c in chunks if c["article"] is None] == [32]
+    assert len({c["chunk_id"] for c in chunks}) == len(chunks)
+
+
+def test_real_gdpr_capped_chunks_lose_no_text():
+    pages = _real_pages_from_32()
+    chunks = chunk_pages_by_article_capped(pages, max_chars=1000)
+    for page in pages:
+        kept = "".join("".join(c["text"].split()) for c in chunks if c["page_number"] == page["page_number"])
+        assert kept == "".join(page["text"].split())

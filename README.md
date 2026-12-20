@@ -2,7 +2,7 @@
 
 A RAG project that answers questions about the GDPR (Regulation (EU) 2016/679)
 using only retrieved chunks, cites the source page/article, and measures
-retrieval quality on a hand-written question set.
+retrieval quality on a question set that was drafted with AI help and checked against the official GDPR text.
 
 Built with AI assistance (Claude Code). Evaluation questions were drafted with AI help and checked against the official GDPR text. All scores come from the scripts in this repo.
 
@@ -30,7 +30,7 @@ pip install -r requirements.txt
 |---|---|
 | `id` | unique id, e.g. `q001` |
 | `question` | the question text |
-| `expected_answer` | the correct answer, written by hand from the PDF |
+| `expected_answer` | the correct answer, copied from the PDF text |
 | `source_page` | PDF page where the answer is found |
 | `source_article` | GDPR article number, e.g. `Article 5` |
 
@@ -52,6 +52,7 @@ top 5 chunks, model `all-MiniLM-L6-v2`. The locked split has not been run.
 | Experiment 3: re-ranker (top 20 -> top 5) | 800 | 100 | from page 32 (Article 1) onwards | 302 | 20 | 15 | 75.0% | 16 | 80.0% |
 | Experiment 4: split at Article headings | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 20 | 14 | 70.0% | 17 | 85.0% |
 | Experiment 4 + re-ranker (top 20 -> top 5) | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 20 | 13 | 65.0% | 15 | 75.0% |
+| Experiment 5: Article headings, cut to at most 1000 chars | by Article, max 1000 chars (median 884) | none | from page 32 (Article 1) onwards | 283 | 20 | 12 | 60.0% | 16 | 80.0% |
 
 With only 20 questions, one question moves a score by 5 percentage points.
 The Experiment 2 rows change only the chunk size (everything else as in Experiment 1).
@@ -79,6 +80,15 @@ top 20 for 19 of 20 questions (95.0%), against 16 of 20 for the fixed-size index
 the re-ranker scored lower than plain search (13/20 vs 14/20 strict). Average time per question was
 0.024 s without and 11.7 s with the re-ranker, from one run on a slower-than-usual machine, so do
 not compare it directly with the 3.3 s above.
+
+Experiment 5 starts from the Experiment 4 split and then cuts every long Article into pieces of at
+most 1000 characters, only between lines and with no overlap
+(`python src/build_index.py --first-page 32 --chunking article-capped --max-chars 1000 --db-path chroma_db_by_article_capped1000`).
+Every piece keeps its page number and its Article number (stored in the index; the first piece
+on page 32, before "Article 1", has no Article number). It makes 283 chunks, shortest 39,
+median 884, longest 999 characters, none over 1000. It was scored without the re-ranker only.
+Strict dropped from 14/20 (Experiment 4) to 12/20 and lenient from 17/20 to 16/20, so capping
+the length did not help on these 20 questions; it matches the fixed-size 800 result on strict.
 
 Reproduce:
 

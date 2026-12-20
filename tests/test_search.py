@@ -52,6 +52,18 @@ def test_format_results_keeps_page_numbers_text_and_order():
     assert results[0]["distance"] == 0.1
 
 
+def test_format_results_returns_the_article_number_when_the_index_has_one():
+    raw = {
+        "ids": [["p9_c0", "p9_c1"]],
+        "documents": [["a", "b"]],
+        "metadatas": [[{"page_number": 9, "article": 5}, {"page_number": 9}]],
+        "distances": [[0.1, 0.2]],
+    }
+    results = format_results(raw)
+    assert results[0]["article"] == 5
+    assert results[1]["article"] is None  # an index without Article numbers still works
+
+
 def test_format_results_with_no_matches_gives_empty_list():
     raw = {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
     assert format_results(raw) == []
