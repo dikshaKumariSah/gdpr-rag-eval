@@ -37,7 +37,8 @@ pip install -r requirements.txt
 ## Results
 
 Measured with `python eval/run_eval.py` on the **tune** split (20 questions),
-top 5 chunks, model `all-MiniLM-L6-v2`. The locked split has not been run.
+top 5 chunks, model `all-MiniLM-L6-v2`. Every row is the tune split except the last one,
+which is the locked split, run once at the end.
 
 - **Strict hit:** the question's `source_page` is among the pages of the 5 retrieved chunks.
 - **Lenient hit:** at least one of the 5 retrieved pages is within 1 page of `source_page`
@@ -53,6 +54,7 @@ top 5 chunks, model `all-MiniLM-L6-v2`. The locked split has not been run.
 | Experiment 4: split at Article headings | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 20 | 14 | 70.0% | 17 | 85.0% |
 | Experiment 4 + re-ranker (top 20 -> top 5) | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 20 | 13 | 65.0% | 15 | 75.0% |
 | Experiment 5: Article headings, cut to at most 1000 chars | by Article, max 1000 chars (median 884) | none | from page 32 (Article 1) onwards | 283 | 20 | 12 | 60.0% | 16 | 80.0% |
+| Final: locked, 10 questions, run once (Article split from Experiment 4, no re-ranker) | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 10 | 7 | 70.0% | 8 | 80.0% |
 
 With only 20 questions, one question moves a score by 5 percentage points.
 The Experiment 2 rows change only the chunk size (everything else as in Experiment 1).
@@ -89,6 +91,16 @@ on page 32, before "Article 1", has no Article number). It makes 283 chunks, sho
 median 884, longest 999 characters, none over 1000. It was scored without the re-ranker only.
 Strict dropped from 14/20 (Experiment 4) to 12/20 and lenient from 17/20 to 16/20, so capping
 the length did not help on these 20 questions; it matches the fixed-size 800 result on strict.
+
+**Final measurement (locked split, run once).** After the experiments above, the 10 locked
+questions (d021 to d030) were run a single time with the Experiment 4 index (Article split, not
+capped, no re-ranker; `python eval/run_eval.py --split locked --db-path chroma_db_by_article`).
+Strict 7/10 (70.0%), lenient 8/10 (80.0%). Strict misses: d022 (page 48), d024 (page 48) and
+d025 (page 49, a lenient hit because page 50 was retrieved). No code, chunking or setting was
+changed after seeing this result. With only 10 questions, one question is 10 percentage points, so
+treat this as a rough estimate, not a precise one. The locked questions are all in the
+differently-worded style, so they are not directly comparable with the tune split, which also
+contains 10 questions that reuse the law's wording.
 
 Reproduce:
 
