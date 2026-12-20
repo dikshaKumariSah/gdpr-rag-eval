@@ -141,6 +141,8 @@ which is the locked split, run once at the end.
 | Experiment 5: Article headings, cut to at most 1000 chars | by Article, max 1000 chars (median 884) | none | from page 32 (Article 1) onwards | 283 | 20 | 12 | 60.0% | 16 | 80.0% |
 | Experiment 6: Article split + plain-language summaries (embed summary + text, no re-ranker) | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 20 | 15 | 75.0% | 17 | 85.0% |
 | Final: locked, 10 questions, run once (Article split from Experiment 4, no re-ranker) | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 10 | 7 | 70.0% | 8 | 80.0% |
+| Final 2: locked2, 10 plain-language questions, run once (Article split, no summaries, no re-ranker) | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 10 | 5 | 50.0% | 8 | 80.0% |
+| Final 2: locked2, 10 plain-language questions, run once (Article split + summaries, no re-ranker) | by Article (median 955 chars) | none | from page 32 (Article 1) onwards | 148 | 10 | 5 | 50.0% | 7 | 70.0% |
 
 With only 20 questions, one question moves a score by 5 percentage points.
 The Experiment 2 rows change only the chunk size (everything else as in Experiment 1).
@@ -198,6 +200,23 @@ changed after seeing this result. With only 10 questions, one question is 10 per
 treat this as a rough estimate, not a precise one. The locked questions are all in the
 differently-worded style, so they are not directly comparable with the tune split, which also
 contains 10 questions that reuse the law's wording.
+
+**Second final measurement (locked2, run once on each index).** The 10 plain-language `locked2`
+questions (d031 to d040) were run exactly once on each index, without the re-ranker
+(`python eval/run_eval.py --split locked2 --db-path chroma_db_by_article` and
+`... --db-path chroma_db_by_article_summaries`). Nothing was changed afterwards because of the result.
+
+- **Article split, no summaries:** strict 5/10, lenient 8/10. Strict misses: d033 (page 42), d035 (page 51),
+  d036 (page 51), d037 (page 56), d040 (page 87). All but d037 and d040 are lenient hits.
+- **Article split + summaries:** strict 5/10, lenient 7/10. Strict misses: d035 (page 51), d036 (page 51),
+  d037 (page 56), d039 (page 81), d040 (page 87). d035 and d036 are lenient hits.
+
+Which index won: **the old index (without summaries) did slightly better**: same strict score (5/10),
+one more lenient hit (8/10 against 7/10). The summaries fixed d033 but lost d039, so they did not help on
+this set, even though they gained one question on the tune split (15/20 against 14/20). Caveats: the
+summaries were written by Claude, not by a person, and may contain mistakes; the question set is
+small (10 questions, so one question is 10 percentage points), and a one-question difference in either
+direction is within noise. This does not show that summaries help, or that they hurt.
 
 Reproduce:
 
