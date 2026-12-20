@@ -4,6 +4,8 @@ A RAG project that answers questions about the GDPR (Regulation (EU) 2016/679)
 using only retrieved chunks, cites the source page/article, and measures
 retrieval quality on a hand-written question set.
 
+Built with AI assistance (Claude Code). Evaluation questions were drafted with AI help and checked against the official GDPR text. All scores come from the scripts in this repo.
+
 **Status: search and evaluation are done (PDF ingestion, chunking, embeddings, ChromaDB search and a retrieval hit-rate evaluation). No LLM answering yet.**
 
 ## Setup
