@@ -13,6 +13,7 @@ from run_eval import (  # noqa: E402
     calculate_hit_rate,
     evaluate,
     is_hit,
+    is_lenient_hit,
     load_questions,
     parse_args,
     run,
@@ -34,6 +35,36 @@ def test_is_hit_false_for_empty_results():
     assert is_hit(33, []) is False
 
 
+# ---------- is_lenient_hit ----------
+
+def test_lenient_hit_exact_page_counts():
+    assert is_lenient_hit(33, [12, 33, 40]) is True
+
+
+def test_lenient_hit_page_before_and_after_count():
+    assert is_lenient_hit(33, [32]) is True
+    assert is_lenient_hit(33, [34]) is True
+
+
+def test_lenient_hit_two_pages_away_does_not_count():
+    assert is_lenient_hit(33, [31, 35]) is False
+
+
+def test_lenient_hit_false_for_empty_results():
+    assert is_lenient_hit(33, []) is False
+
+
+def test_lenient_hit_tolerance_can_be_changed():
+    assert is_lenient_hit(33, [35], tolerance=2) is True
+    assert is_lenient_hit(33, [34], tolerance=0) is False
+
+
+def test_strict_hit_always_implies_lenient_hit():
+    for pages in ([10], [9, 10], [1, 2, 10, 50], [10, 10]):
+        assert is_hit(10, pages) is True
+        assert is_lenient_hit(10, pages) is True
+
+
 # ---------- calculate_hit_rate ----------
 
 def test_hit_rate_three_out_of_four():
@@ -47,6 +78,17 @@ def test_hit_rate_all_hits_is_one():
 
 def test_hit_rate_no_hits_is_zero():
     assert calculate_hit_rate([{"hit": False}, {"hit": False}]) == 0.0
+
+
+def test_hit_rate_can_score_the_lenient_key():
+    results = [
+        {"hit": False, "lenient_hit": True},
+        {"hit": True, "lenient_hit": True},
+        {"hit": False, "lenient_hit": False},
+        {"hit": False, "lenient_hit": True},
+    ]
+    assert calculate_hit_rate(results) == 0.25
+    assert calculate_hit_rate(results, "lenient_hit") == 0.75
 
 
 def test_hit_rate_with_no_results_raises():
@@ -72,6 +114,22 @@ def test_evaluate_marks_hits_and_misses():
     results = evaluate(QUESTIONS, fake_search, k=3)
     assert [r["hit"] for r in results] == [True, False]
     assert results[0]["retrieved_pages"] == [3, 10, 7]
+
+
+def test_evaluate_records_strict_and_lenient_hits():
+    def near_search(question, k):
+        # Page 9 is next to the correct page 10 for "N"; "Z" is far away.
+        return [{"page_number": p} for p in {"N": [9, 30], "Z": [1, 2]}[question]]
+
+    questions = [
+        {"id": "n", "question": "N", "source_page": 10},
+        {"id": "z", "question": "Z", "source_page": 10},
+    ]
+    results = evaluate(questions, near_search, k=2)
+    assert [r["hit"] for r in results] == [False, False]
+    assert [r["lenient_hit"] for r in results] == [True, False]
+    assert calculate_hit_rate(results) == 0.0
+    assert calculate_hit_rate(results, "lenient_hit") == 0.5
 
 
 def test_evaluate_passes_k_to_search():

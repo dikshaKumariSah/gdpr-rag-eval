@@ -24,6 +24,7 @@ QUESTIONS_PATH = PROJECT_ROOT / "eval" / "questions.jsonl"
 TOP_K = 5
 SPLITS = ("tune", "locked")
 DEFAULT_SPLIT = "tune"  # the locked split must always be asked for explicitly
+LENIENT_TOLERANCE = 1  # lenient hit: a retrieved page within 1 page of source_page
 
 
 def load_questions(path):
@@ -41,14 +42,24 @@ def is_hit(source_page, retrieved_pages):
     return source_page in retrieved_pages
 
 
-def calculate_hit_rate(results):
-    """results: list of dicts that each have a "hit" key (True/False).
+def is_lenient_hit(source_page, retrieved_pages, tolerance=LENIENT_TOLERANCE):
+    """True if any retrieved page is within `tolerance` pages of the correct page.
 
+    Answers often sit next to a page break, so a neighbouring page counts here.
+    An exact match is always a lenient hit too (distance 0).
+    """
+    return any(abs(page - source_page) <= tolerance for page in retrieved_pages)
+
+
+def calculate_hit_rate(results, key="hit"):
+    """results: list of dicts that each have a True/False value under `key`.
+
+    key="hit" is the strict metric, key="lenient_hit" is the lenient one.
     Returns a number between 0.0 and 1.0.
     """
     if not results:
         raise ValueError("no results to score")  # avoid dividing by zero
-    hits = sum(1 for r in results if r["hit"])
+    hits = sum(1 for r in results if r[key])
     return hits / len(results)
 
 
@@ -65,6 +76,7 @@ def evaluate(questions, search_fn, k=TOP_K):
                 "source_page": q["source_page"],
                 "retrieved_pages": retrieved_pages,
                 "hit": is_hit(q["source_page"], retrieved_pages),
+                "lenient_hit": is_lenient_hit(q["source_page"], retrieved_pages),
             }
         )
     return results
@@ -110,15 +122,21 @@ def main(argv=None):
     results = run(args.split, lambda text, k: search(text, k=k, db_path=args.db_path))
 
     print(f"Split: {args.split}   Index: {args.db_path or 'chroma_db (default)'}")
-    hit_rate = calculate_hit_rate(results)
-    hits = sum(1 for r in results if r["hit"])
-    print(f"Hit rate @{TOP_K}: {hits}/{len(results)} = {hit_rate:.1%}")
+    total = len(results)
+    strict_hits = sum(1 for r in results if r["hit"])
+    lenient_hits = sum(1 for r in results if r["lenient_hit"])
+    print(f"Strict  hit rate @{TOP_K}: {strict_hits}/{total} = {calculate_hit_rate(results):.1%}")
+    print(
+        f"Lenient hit rate @{TOP_K}: {lenient_hits}/{total} = "
+        f"{calculate_hit_rate(results, 'lenient_hit'):.1%}  (a retrieved page within {LENIENT_TOLERANCE} page of source_page)"
+    )
 
-    missed = [r for r in results if not r["hit"]]
+    missed = [r for r in results if not r["hit"]]  # strict misses
     if missed:
-        print("\nMissed questions:")
+        print("\nStrict misses:")
         for r in missed:
-            print(f"  {r['id']}: {r['question']}")
+            note = "  [lenient hit]" if r["lenient_hit"] else ""
+            print(f"  {r['id']}: {r['question']}{note}")
             print(f"      expected page {r['source_page']}, got pages {r['retrieved_pages']}")
     else:
         print("No missed questions.")

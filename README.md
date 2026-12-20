@@ -4,7 +4,7 @@ A RAG project that answers questions about the GDPR (Regulation (EU) 2016/679)
 using only retrieved chunks, cites the source page/article, and measures
 retrieval quality on a hand-written question set.
 
-**Status: Phase 1 only (data + chunking). No embeddings or LLM yet.**
+**Status: search and evaluation are done (PDF ingestion, chunking, embeddings, ChromaDB search and a retrieval hit-rate evaluation). No LLM answering yet.**
 
 ## Setup
 
@@ -35,15 +35,18 @@ pip install -r requirements.txt
 ## Results
 
 Measured with `python eval/run_eval.py` on the **tune** split (20 questions),
-top 5 chunks, model `all-MiniLM-L6-v2`. A question is a hit if its `source_page`
-is among the pages of the 5 retrieved chunks. The locked split has not been run.
+top 5 chunks, model `all-MiniLM-L6-v2`. The locked split has not been run.
 
-| Experiment | Chunk size | Overlap | Pages indexed | Chunks | Questions | Hits @5 | Hit rate @5 |
-|---|---|---|---|---|---|---|---|
-| Baseline | 800 | 100 | all (1-88) | 543 | 20 | 10 | 50.0% |
-| Experiment 1: skip recitals | 800 | 100 | from page 32 (Article 1) onwards | 302 | 20 | 12 | 60.0% |
+- **Strict hit:** the question's `source_page` is among the pages of the 5 retrieved chunks.
+- **Lenient hit:** at least one of the 5 retrieved pages is within 1 page of `source_page`
+  (answers often sit next to a page break). Every strict hit is also a lenient hit.
 
-With only 20 questions, one question moves the score by 5 percentage points.
+| Experiment | Chunk size | Overlap | Pages indexed | Chunks | Questions | Strict hits | Strict @5 | Lenient hits | Lenient @5 |
+|---|---|---|---|---|---|---|---|---|---|
+| Baseline | 800 | 100 | all (1-88) | 543 | 20 | 10 | 50.0% | 13 | 65.0% |
+| Experiment 1: skip recitals | 800 | 100 | from page 32 (Article 1) onwards | 302 | 20 | 12 | 60.0% | 17 | 85.0% |
+
+With only 20 questions, one question moves a score by 5 percentage points.
 
 Reproduce:
 
