@@ -10,6 +10,7 @@ sys.path.insert(0, str(EVAL_DIR))
 import json  # noqa: E402
 
 from run_eval import (  # noqa: E402
+    average_seconds,
     calculate_hit_rate,
     evaluate,
     is_hit,
@@ -130,6 +131,45 @@ def test_evaluate_records_strict_and_lenient_hits():
     assert [r["lenient_hit"] for r in results] == [True, False]
     assert calculate_hit_rate(results) == 0.0
     assert calculate_hit_rate(results, "lenient_hit") == 0.5
+
+
+def test_evaluate_records_the_time_of_each_search():
+    results = evaluate(QUESTIONS, fake_search, k=3)
+    assert all(r["seconds"] >= 0 for r in results)
+
+
+def test_average_seconds():
+    assert average_seconds([{"seconds": 1.0}, {"seconds": 3.0}]) == 2.0
+
+
+def test_average_seconds_with_no_results_raises():
+    with pytest.raises(ValueError):
+        average_seconds([])
+
+
+def test_plain_search_results_have_no_candidate_fields():
+    results = evaluate(QUESTIONS, fake_search, k=3)
+    assert all("candidate_hit" not in r for r in results)
+
+
+def test_evaluate_records_whether_right_page_was_in_the_candidates():
+    def reranking_search(question, k):
+        # Page 10 was among the 20 candidates, but the re-ranker kept pages 1 and 2.
+        return {
+            "results": [{"page_number": 1}, {"page_number": 2}],
+            "candidates": [{"page_number": p} for p in (1, 2, 10, 40)],
+        }
+
+    results = evaluate([{"id": "a", "question": "Q", "source_page": 10}], reranking_search, k=2)
+    assert results[0]["hit"] is False                 # not in the final top 2
+    assert results[0]["candidate_hit"] is True        # but it was in the candidate pool
+    assert results[0]["candidate_pages"] == [1, 2, 10, 40]
+    assert results[0]["retrieved_pages"] == [1, 2]
+
+
+def test_rerank_option_defaults_to_off():
+    assert parse_args([]).rerank is False
+    assert parse_args(["--rerank"]).rerank is True
 
 
 def test_evaluate_passes_k_to_search():

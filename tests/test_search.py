@@ -1,7 +1,15 @@
 import numpy as np
 import pytest
 
-from search import DB_PATH, format_results, search
+from search import (
+    DB_PATH,
+    RERANK_CANDIDATES,
+    RERANKER_NAME,
+    format_results,
+    rerank_chunks,
+    search,
+    search_with_candidates,
+)
 
 
 # ---------- fakes: small stand-ins so tests need no model and no database ----------
@@ -80,6 +88,96 @@ def test_search_with_missing_index_folder_raises_clearly(tmp_path):
 def test_search_rejects_bad_k(bad_k):
     with pytest.raises(ValueError):
         search("anything", k=bad_k, model=FakeModel(), collection=FakeCollection())
+
+
+# ---------- re-ranking (with a fake cross-encoder) ----------
+
+class FakeReranker:
+    """Pretends to be a cross-encoder: gives a fixed score to each chunk text."""
+
+    def __init__(self, scores_by_text):
+        self.scores_by_text = scores_by_text
+        self.seen_pairs = None
+
+    def predict(self, pairs):
+        self.seen_pairs = pairs
+        return [self.scores_by_text[text] for _question, text in pairs]
+
+
+class ExplodingReranker:
+    """Fails if it is ever used. Proves a code path does NOT re-rank."""
+
+    def predict(self, pairs):
+        raise AssertionError("the re-ranker must not be used here")
+
+
+# FakeCollection returns: text A (page 5), text B (page 9), text C (page 5)
+SCORES = {"text A": 0.1, "text B": 0.9, "text C": 0.5}  # best order: B, C, A
+
+
+def test_reranker_model_name_and_candidate_count():
+    assert RERANKER_NAME == "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    assert RERANK_CANDIDATES == 20
+
+
+def test_rerank_chunks_orders_by_score_and_keeps_k():
+    chunks = format_results(FakeCollection().query([[0.0]], 3))
+    best = rerank_chunks("q", chunks, FakeReranker(SCORES), k=2)
+    assert [c["text"] for c in best] == ["text B", "text C"]
+    assert [c["page_number"] for c in best] == [9, 5]
+
+
+def test_rerank_chunks_adds_score_without_changing_the_input():
+    chunks = format_results(FakeCollection().query([[0.0]], 3))
+    best = rerank_chunks("q", chunks, FakeReranker(SCORES), k=3)
+    assert best[0]["rerank_score"] == 0.9
+    assert all("rerank_score" not in c for c in chunks)  # original dicts untouched
+
+
+def test_rerank_chunks_gives_the_reranker_question_text_pairs():
+    chunks = format_results(FakeCollection().query([[0.0]], 3))
+    reranker = FakeReranker(SCORES)
+    rerank_chunks("my question", chunks, reranker, k=1)
+    assert reranker.seen_pairs == [("my question", "text A"), ("my question", "text B"), ("my question", "text C")]
+
+
+def test_rerank_chunks_with_no_chunks_returns_empty_without_calling_reranker():
+    assert rerank_chunks("q", [], ExplodingReranker(), k=5) == []
+
+
+def test_default_search_does_not_rerank_and_asks_for_k_chunks():
+    collection = FakeCollection()
+    results = search("q", k=3, model=FakeModel(), collection=collection, reranker=ExplodingReranker())
+    assert collection.last_n_results == 3
+    assert [r["text"] for r in results] == ["text A", "text B", "text C"]  # original order
+    assert all("rerank_score" not in r for r in results)
+
+
+def test_search_with_rerank_fetches_candidates_then_returns_best_k():
+    collection = FakeCollection()
+    results = search("q", k=2, model=FakeModel(), collection=collection,
+                     rerank=True, reranker=FakeReranker(SCORES))
+    assert collection.last_n_results == 20  # it fetched the 20 candidates
+    assert [r["text"] for r in results] == ["text B", "text C"]
+
+
+def test_search_with_candidates_returns_both_lists():
+    out = search_with_candidates("q", k=1, candidates=3, model=FakeModel(),
+                                 collection=FakeCollection(), reranker=FakeReranker(SCORES))
+    assert [r["text"] for r in out["results"]] == ["text B"]
+    assert [c["text"] for c in out["candidates"]] == ["text A", "text B", "text C"]  # pre-rerank order
+
+
+def test_candidates_must_be_at_least_k():
+    with pytest.raises(ValueError):
+        search_with_candidates("q", k=5, candidates=3, model=FakeModel(),
+                               collection=FakeCollection(), reranker=FakeReranker(SCORES))
+
+
+def test_rerank_search_still_rejects_bad_k():
+    with pytest.raises(ValueError):
+        search("q", k=0, rerank=True, model=FakeModel(), collection=FakeCollection(),
+               reranker=FakeReranker(SCORES))
 
 
 # ---------- one real test (skipped if the index has not been built yet) ----------

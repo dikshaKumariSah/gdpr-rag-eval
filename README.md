@@ -47,11 +47,22 @@ top 5 chunks, model `all-MiniLM-L6-v2`. The locked split has not been run.
 | Experiment 1: skip recitals | 800 | 100 | from page 32 (Article 1) onwards | 302 | 20 | 12 | 60.0% | 17 | 85.0% |
 | Experiment 2: chunk size 400 | 400 | 100 | from page 32 (Article 1) onwards | 674 | 20 | 12 | 60.0% | 16 | 80.0% |
 | Experiment 2: chunk size 1200 | 1200 | 100 | from page 32 (Article 1) onwards | 205 | 20 | 10 | 50.0% | 16 | 80.0% |
+| Experiment 3: re-ranker (top 20 -> top 5) | 800 | 100 | from page 32 (Article 1) onwards | 302 | 20 | 15 | 75.0% | 16 | 80.0% |
 
 With only 20 questions, one question moves a score by 5 percentage points.
 The Experiment 2 rows change only the chunk size (everything else as in Experiment 1).
 The embedding model reads at most 256 tokens per chunk, so the end of the longest
 chunks may not be embedded.
+
+Experiment 3 uses the Experiment 1 index (chunk size 800). It fetches the top 20 chunks,
+re-ranks them with the cross-encoder `cross-encoder/ms-marco-MiniLM-L-6-v2`, and keeps the best 5
+(`python eval/run_eval.py --db-path chroma_db_from_article1 --rerank`). Before re-ranking, the right
+page was somewhere in the top 20 for 16 of 20 questions (80.0%), so 16/20 is the most the
+re-ranker can reach on the strict metric with this index.
+
+**Latency note.** Average time per question on this machine (CPU only, 20 tune questions,
+models already loaded, mean of 3 runs): about 0.06 s without the re-ranker and about 3.3 s with it
+(runs ranged 2.8 to 3.8 s), so roughly 60 times slower. Timings depend on the machine.
 
 Reproduce:
 
