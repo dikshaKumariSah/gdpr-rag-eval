@@ -195,15 +195,26 @@ def test_real_questions_file_has_required_fields():
     for q in questions:
         assert {"id", "question", "expected_answer", "source_page", "source_article", "split"} <= set(q)
         assert isinstance(q["source_page"], int)
-        assert q["split"] in ("tune", "locked")
+        assert q["split"] in ("tune", "locked", "locked2")
 
 
 def test_real_questions_file_split_layout():
     questions = load_questions(EVAL_DIR / "questions.jsonl")
     split_of = {q["id"]: q["split"] for q in questions}
-    assert len(questions) == 30
+    assert len(questions) == 40
     assert all(split_of[f"d{i:03d}"] == "tune" for i in range(1, 21))
     assert all(split_of[f"d{i:03d}"] == "locked" for i in range(21, 31))
+    assert all(split_of[f"d{i:03d}"] == "locked2" for i in range(31, 41))
+
+
+def test_locked2_questions_use_new_articles_and_everyday_words():
+    questions = [q for q in load_questions(EVAL_DIR / "questions.jsonl") if q["split"] == "locked2"]
+    assert len(questions) == 10
+    seen = {"Article 17", "Article 19", "Article 25", "Article 27", "Article 28", "Article 33", "Article 83"}
+    assert not {q["source_article"] for q in questions} & seen
+    for q in questions:
+        for term in ("controller", "processor", "supervisory authority", "data subject"):
+            assert term not in q["question"].lower()
 
 
 # ---------- the --split option ----------
@@ -214,6 +225,7 @@ def test_split_defaults_to_tune():
 
 def test_split_locked_must_be_asked_for():
     assert parse_args(["--split", "locked"]).split == "locked"
+    assert parse_args(["--split", "locked2"]).split == "locked2"
 
 
 def test_db_path_defaults_to_none_and_can_be_set():
@@ -230,12 +242,14 @@ MIXED = [
     {"id": "a", "question": "QA", "source_page": 1, "split": "tune"},
     {"id": "b", "question": "QB", "source_page": 2, "split": "locked"},
     {"id": "c", "question": "QC", "source_page": 3, "split": "tune"},
+    {"id": "d", "question": "QD", "source_page": 4, "split": "locked2"},
 ]
 
 
 def test_select_split_keeps_only_that_split():
     assert [q["id"] for q in select_split(MIXED, "tune")] == ["a", "c"]
     assert [q["id"] for q in select_split(MIXED, "locked")] == ["b"]
+    assert [q["id"] for q in select_split(MIXED, "locked2")] == ["d"]
 
 
 def test_select_split_rejects_question_without_split():
@@ -267,7 +281,7 @@ def test_default_run_never_searches_locked_questions(tmp_path):
         return [{"page_number": 1}]
 
     run("tune", spy, questions_path=_mixed_file(tmp_path))
-    assert searched == ["QA", "QC"]  # QB is locked and was never searched
+    assert searched == ["QA", "QC"]  # QB (locked) and QD (locked2) were never searched
 
 
 def test_locked_run_searches_only_locked_questions(tmp_path):

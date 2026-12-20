@@ -3,9 +3,10 @@
 Run it from the project root (after building the index):
     python eval/run_eval.py                  # the "tune" questions (default)
     python eval/run_eval.py --split locked   # the "locked" questions
+    python eval/run_eval.py --split locked2  # the second locked set (plain-language, d031-d040)
 
 The "locked" questions are a final exam. Do not look at them while tuning:
-they only run when you pass --split locked yourself.
+they only run when you pass --split locked yourself. The same goes for "locked2".
 
 For each question in eval/questions.jsonl we call search(), then check whether
 the question's source_page is one of the pages of the top 5 chunks.
@@ -23,8 +24,8 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))  # so "from search import ..." wor
 
 QUESTIONS_PATH = PROJECT_ROOT / "eval" / "questions.jsonl"
 TOP_K = 5
-SPLITS = ("tune", "locked")
-DEFAULT_SPLIT = "tune"  # the locked split must always be asked for explicitly
+SPLITS = ("tune", "locked", "locked2")
+DEFAULT_SPLIT = "tune"  # the locked splits must always be asked for explicitly
 LENIENT_TOLERANCE = 1  # lenient hit: a retrieved page within 1 page of source_page
 
 
@@ -115,7 +116,7 @@ def parse_args(argv=None):
         "--split",
         choices=SPLITS,
         default=DEFAULT_SPLIT,
-        help="which questions to run (default: tune). 'locked' is the final exam.",
+        help="which questions to run (default: tune). 'locked' and 'locked2' are final exams.",
     )
     parser.add_argument(
         "--rerank",

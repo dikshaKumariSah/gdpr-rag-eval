@@ -109,6 +109,14 @@ What failed or was weak:
 | `expected_answer` | the correct answer, copied from the PDF text |
 | `source_page` | PDF page where the answer is found |
 | `source_article` | GDPR article number, e.g. `Article 5` |
+| `split` | `tune` (d001-d020, used while tuning), `locked` (d021-d030, run once) or `locked2` (d031-d040, not run yet) |
+
+`locked2` is a second held-out set of 10 plain-language questions. The questions use everyday words,
+avoid terms like "controller" or "data subject", and avoid Articles already seen in tests
+(17, 19, 25, 27, 28, 33, 83). Each `expected_answer` was checked to appear word for word on its
+`source_page` in `data/pages.json`, ignoring line breaks. As with `locked`, it is never run by default:
+only `--split locked2` runs it. Note: d032's expected text (Article 13, page 41) also appears in
+Article 14 on page 42.
 
 ## Results
 
