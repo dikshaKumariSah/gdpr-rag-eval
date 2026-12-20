@@ -6,3 +6,7 @@ __pycache__/
 # Local vector database, can be re-created with src/build_index.py
 chroma_db/
 chroma_db_*/
+
+# Secrets: never commit API keys
+.env
+.env.*

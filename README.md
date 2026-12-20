@@ -6,7 +6,7 @@ retrieval quality on a question set that was drafted with AI help and checked ag
 
 Built with AI assistance (Claude Code). Evaluation questions were drafted with AI help and checked against the official GDPR text. All scores come from the scripts in this repo.
 
-**Status: search and evaluation are done (PDF ingestion, chunking, embeddings, ChromaDB search and a retrieval hit-rate evaluation). No LLM answering yet.**
+**Status: search and evaluation are done (PDF ingestion, chunking, embeddings, ChromaDB search and a retrieval hit-rate evaluation). Answering with the Gemini API (free tier) is added, with citation checking; answer quality is not measured yet.**
 
 ## Setup
 
@@ -21,6 +21,44 @@ pip install -r requirements.txt
 1. Put the PDF at `data/gdpr_regulation_2016_679.pdf`.
 2. `python src/ingest.py` -> creates `data/pages.json`.
 3. `pytest` -> runs the chunker tests.
+
+## How answering works
+
+`python -m src.answer "your question"` (from the project root, after building `chroma_db_by_article`):
+
+1. **Retrieve.** The top 5 chunks come from the Article-split index (`chroma_db_by_article`,
+   Experiment 4, no re-ranker). That index stores only page numbers, so each chunk's Article number
+   is worked out from the "Article N" headings: a chunk without a heading continues the Article before it.
+2. **Answer.** Gemini gets the question and the 5 chunks, each labelled `[Article N, page P]`. It is told
+   to use only those chunks, to cite every claim as `[Article N, page P]`, and to reply `NOT_FOUND`
+   if the chunks do not contain the answer. In that case the program prints "Not found in the retrieved text."
+3. **Check citations.** The code finds every `[Article N, page P]` in the answer. Each pair must
+   match one of the 5 retrieved chunks. If a cited pair was not retrieved, or the answer has no
+   citations, the answer is marked **UNVERIFIED**.
+
+Setup: get a free key at https://aistudio.google.com/apikey and set it for the current PowerShell
+window only (`$env:GEMINI_API_KEY = "your-key"`). The key is read from the `GEMINI_API_KEY`
+environment variable only. It is never written to a file, and `.env` files are in `.gitignore`.
+The default model is `gemini-3.5-flash-lite`. Google's docs (checked 2026-12-20) list it as stable
+and free of charge on the free tier, and `gemini-2.5-flash` as deprecated. You can choose another
+model with `--model` or the `GEMINI_MODEL` environment variable. Free-tier limits are per project and
+are shown in Google AI Studio. On a rate limit (HTTP 429) the program waits 5 seconds and retries
+once. Missing keys, rate limits, network errors and empty responses each give a clear message.
+On the free tier, Google may use your prompts to improve its products, so do not send private data.
+
+`pytest` tests the answer step with a fake model: no network and no real key.
+
+**Limitations.**
+- An answer can still be wrong even when every citation passes the check. The check only shows
+  that the cited Article and page were among the retrieved chunks. It does not show that the
+  chunk says what the answer claims. Read the cited text before relying on an answer.
+- The model can misread the chunks or leave things out. If the right chunk was not retrieved, it
+  may say "not found" when the GDPR does answer the question.
+- Retrieval is the weak point. The scores in Results below are page-level only (is the right page
+  among the 5 chunks?), with 7/10 strict on the locked split. They do not measure whether answers
+  are correct. Answer quality has not been evaluated.
+- The model's wording varies from run to run, so the same question can get a different answer.
+- This is not legal advice.
 
 ## Evaluation questions
 
