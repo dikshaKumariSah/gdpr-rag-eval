@@ -1,6 +1,6 @@
 import pytest
 
-from build_index import FIRST_PAGE, check_safe_target, parse_args, select_pages
+from build_index import CHUNK_SIZE, FIRST_PAGE, OVERLAP, check_safe_target, parse_args, select_pages
 from search import DB_PATH, PROJECT_ROOT, resolve_db_path
 
 PAGES = [{"page_number": n, "text": f"text {n}"} for n in range(1, 6)]  # pages 1..5
@@ -49,6 +49,31 @@ def test_full_index_into_default_folder_is_allowed():
 
 def test_partial_index_into_a_new_folder_is_allowed():
     check_safe_target(32, PROJECT_ROOT / "chroma_db_from_article1")  # no error
+
+
+# ---------- chunk size setting ----------
+
+def test_chunk_size_default_is_800_and_overlap_is_100():
+    assert CHUNK_SIZE == 800
+    assert OVERLAP == 100
+    assert parse_args([]).chunk_size == 800
+
+
+def test_chunk_size_can_be_set_on_the_command_line():
+    assert parse_args(["--chunk-size", "400"]).chunk_size == 400
+
+
+def test_other_chunk_size_into_default_folder_is_refused():
+    with pytest.raises(ValueError):
+        check_safe_target(1, DB_PATH, 400)
+
+
+def test_other_chunk_size_into_a_new_folder_is_allowed():
+    check_safe_target(32, PROJECT_ROOT / "chroma_db_from_article1_chunk400", 400)  # no error
+
+
+def test_default_chunk_size_into_default_folder_is_still_allowed():
+    check_safe_target(1, DB_PATH, 800)  # no error
 
 
 # ---------- command line / folder helpers ----------

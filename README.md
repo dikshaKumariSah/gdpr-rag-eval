@@ -45,8 +45,13 @@ top 5 chunks, model `all-MiniLM-L6-v2`. The locked split has not been run.
 |---|---|---|---|---|---|---|---|---|---|
 | Baseline | 800 | 100 | all (1-88) | 543 | 20 | 10 | 50.0% | 13 | 65.0% |
 | Experiment 1: skip recitals | 800 | 100 | from page 32 (Article 1) onwards | 302 | 20 | 12 | 60.0% | 17 | 85.0% |
+| Experiment 2: chunk size 400 | 400 | 100 | from page 32 (Article 1) onwards | 674 | 20 | 12 | 60.0% | 16 | 80.0% |
+| Experiment 2: chunk size 1200 | 1200 | 100 | from page 32 (Article 1) onwards | 205 | 20 | 10 | 50.0% | 16 | 80.0% |
 
 With only 20 questions, one question moves a score by 5 percentage points.
+The Experiment 2 rows change only the chunk size (everything else as in Experiment 1).
+The embedding model reads at most 256 tokens per chunk, so the end of the longest
+chunks may not be embedded.
 
 Reproduce:
 

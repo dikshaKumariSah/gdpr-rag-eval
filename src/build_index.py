@@ -5,6 +5,7 @@ Run it from the project root (takes a little while the first time):
     python src/build_index.py --first-page 32 --db-path chroma_db_from_article1
 
 --first-page: the first PDF page to index (default 1 = every page).
+--chunk-size: characters per chunk (default 800). The overlap stays at 100.
 --db-path:    the folder to save the index in (default chroma_db).
 
 Running it again deletes the old index in that folder and builds a new one.
@@ -33,30 +34,31 @@ def select_pages(pages, first_page):
     return selected
 
 
-def check_safe_target(first_page, db_path):
-    """Refuse to put a partial index into the default folder (it holds the baseline)."""
-    if first_page != FIRST_PAGE and db_path == DB_PATH:
+def check_safe_target(first_page, db_path, chunk_size=CHUNK_SIZE):
+    """Refuse to put a non-baseline index into the default folder (it holds the baseline)."""
+    if (first_page != FIRST_PAGE or chunk_size != CHUNK_SIZE) and db_path == DB_PATH:
         raise ValueError(
-            "Refusing to build a partial index into the default folder chroma_db "
-            "(that would overwrite the baseline). Use --db-path with a new folder."
+            "Refusing to build a non-default index (different first page or chunk size) "
+            "into the default folder chroma_db (that would overwrite the baseline). "
+            "Use --db-path with a new folder."
         )
 
 
-def main(first_page=FIRST_PAGE, db_path=DB_PATH):
+def main(first_page=FIRST_PAGE, db_path=DB_PATH, chunk_size=CHUNK_SIZE):
     # These two imports are slow, so they happen here and not at the top of the file.
     import chromadb
     from sentence_transformers import SentenceTransformer
 
-    check_safe_target(first_page, db_path)
+    check_safe_target(first_page, db_path, chunk_size)
 
     # Step 1: load the pages, keep the ones we want, and cut them into chunks.
     with open(PAGES_PATH, encoding="utf-8") as f:
         pages = json.load(f)
     pages = select_pages(pages, first_page)
-    chunks = chunk_pages(pages, chunk_size=CHUNK_SIZE, overlap=OVERLAP)
+    chunks = chunk_pages(pages, chunk_size=chunk_size, overlap=OVERLAP)
     print(
         f"{len(pages)} pages (from page {first_page}) -> {len(chunks)} chunks "
-        f"(size {CHUNK_SIZE}, overlap {OVERLAP})"
+        f"(size {chunk_size}, overlap {OVERLAP})"
     )
 
     # Step 2: turn every chunk's text into an embedding.
@@ -90,6 +92,8 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Build the ChromaDB search index.")
     parser.add_argument("--first-page", type=int, default=FIRST_PAGE,
                         help="first PDF page to index (default: 1 = all pages)")
+    parser.add_argument("--chunk-size", type=int, default=CHUNK_SIZE,
+                        help="characters per chunk (default: 800); overlap stays at 100")
     parser.add_argument("--db-path", default=None,
                         help="folder for the index (default: chroma_db)")
     return parser.parse_args(argv)
@@ -97,4 +101,4 @@ def parse_args(argv=None):
 
 if __name__ == "__main__":
     args = parse_args()
-    main(first_page=args.first_page, db_path=resolve_db_path(args.db_path))
+    main(first_page=args.first_page, db_path=resolve_db_path(args.db_path), chunk_size=args.chunk_size)
