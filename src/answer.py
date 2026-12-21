@@ -5,16 +5,19 @@ How it works (simple version):
      (chroma_db_by_article, no re-ranker). Each chunk has a page number and an
      Article number.
   2. Gemini gets the question plus those 5 chunks and is told to answer only
-     from them, citing every claim as [Article N, page P], or to reply NOT_FOUND.
+     from them in two parts: one or two plain-English sentences, then a short
+     exact quote from the law in "quotes", each followed by [Article N, page P].
+     If the chunks do not cover it, it replies NOT_FOUND.
   3. The code then checks every citation: each (Article, page) pair must belong
-     to one of the 5 retrieved chunks. If one does not, the answer is flagged
-     as UNVERIFIED.
+     to one of the 5 retrieved chunks, and each quote must really appear in the
+     chunk it cites. If not, the answer is flagged as UNVERIFIED.
 
 Try it from the project root:
     python -m src.answer "What is personal data?"
 
 The API key is read from the GEMINI_API_KEY environment variable only.
 The model can be changed with --model or the GEMINI_MODEL environment variable.
+The model-loading progress bar is hidden unless --verbose.
 """
 
 import argparse
@@ -112,10 +115,16 @@ def build_prompt(question, chunks):
     return (
         "You answer questions about the GDPR (Regulation (EU) 2016/679).\n"
         "Use ONLY the sources below. Do not use outside knowledge.\n"
-        "After every claim, cite the source it comes from exactly like this: [Article 6, page 36], "
-        "using the Article and page given in that source's label.\n"
+        "Write the answer in two parts, in this order:\n"
+        "1. One or two sentences in plain, everyday English that a non-lawyer understands. "
+        "Avoid legal jargon.\n"
+        "2. A short exact quote copied word for word from one source, inside double quotes. "
+        "Use single quotes for any quote inside it. Do not use ... inside the quote.\n"
+        "Put the citation of the source it comes from, exactly like [Article 6, page 36], "
+        "after the plain-English sentences and again right after the quote, using the Article and "
+        "page given in that source's label.\n"
         f"If the sources do not contain the answer, reply with exactly {NOT_FOUND_TOKEN} and nothing else.\n"
-        "Keep the answer short.\n\n"
+        "Keep it short.\n\n"
         + "\n\n".join(sources)
         + f"\n\nQuestion: {question}\nAnswer:"
     )
@@ -139,6 +148,38 @@ def check_citations(text, chunks):
     allowed = {(c.get("article"), c["page_number"]) for c in chunks}
     cited = find_citations(text)
     return [p for p in cited if p in allowed], [p for p in cited if p not in allowed]
+
+
+# A quote: text in straight or curly double quotes, followed (optionally after a space) by a citation.
+QUOTE = re.compile(r"[\"\u201c]([^\"\u201c\u201d]{4,}?)[\"\u201d]\s*(?=\[\s*Article\s+\d+\s*,\s*(?:page|p\.)\s*\d+\s*\])",
+                   re.IGNORECASE)
+
+
+def _normalise(text):
+    """Lower-case, unify quote marks and dashes, collapse whitespace, so PDF line breaks don't matter."""
+    text = (text.replace("\u2018", "'").replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
+                .replace("\u2013", "-").replace("\u2014", "-").replace("\u00ad", ""))
+    text = re.sub(r"-\s*\n\s*", "-", text)  # a hyphen at a line end
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def check_quotes(text, chunks):
+    """Return (found, missing): each quote followed by a citation is looked up in the chunk(s) it cites.
+
+    A quote counts as found only if every part of it (split at "..." or an ellipsis)
+    appears word for word in a retrieved chunk with the cited Article and page.
+    """
+    found, missing = [], []
+    for match in QUOTE.finditer(text):
+        quote = match.group(1).strip()
+        cite = CITATION.match(text, match.end())
+        article, page = int(cite.group(1)), int(cite.group(2))
+        haystacks = [_normalise(c["text"]) for c in chunks
+                     if c.get("article") == article and c["page_number"] == page]
+        parts = [_normalise(p) for p in re.split(r"\.\.\.|\u2026", quote) if p.strip(" .,;")]
+        ok = bool(haystacks) and bool(parts) and all(any(p in h for h in haystacks) for p in parts)
+        (found if ok else missing).append(quote)
+    return found, missing
 
 
 # ---------- talking to Gemini ----------
@@ -187,12 +228,14 @@ def _call_with_retry(generate, prompt, sleep):
     return generate(prompt)
 
 
-def _result(status, message, chunks, answer_text="", valid=(), invalid=()):
+def _result(status, message, chunks, answer_text="", valid=(), invalid=(), quotes_ok=(), quotes_bad=()):
     return {
         "status": status,            # "answered", "not_found" or "error"
         "answer": answer_text,
         "message": message,
-        "verified": status == "answered" and not invalid and bool(valid),
+        "verified": status == "answered" and not invalid and bool(valid) and not quotes_bad and bool(quotes_ok),
+        "quotes_found": list(quotes_ok),
+        "quotes_missing": list(quotes_bad),
         "citations": list(valid),
         "invalid_citations": list(invalid),
         "chunks": chunks,
@@ -237,27 +280,75 @@ def answer(question, generate=None, chunks=None, model=None, sleep=time.sleep):
         return _result("not_found", NOT_FOUND_MESSAGE, chunks)
 
     valid, invalid = check_citations(text, chunks)
+    quotes_ok, quotes_bad = check_quotes(text, chunks)
     if invalid:
         bad = ", ".join(f"Article {a}, page {p}" for a, p in invalid)
         message = f"UNVERIFIED: cites a source that was not retrieved ({bad})."
     elif not valid:
         message = "UNVERIFIED: the answer has no citations."
+    elif quotes_bad:
+        message = "UNVERIFIED: a quote does not appear word for word in the chunk it cites."
+    elif not quotes_ok:
+        message = "UNVERIFIED: the answer has no quote from the law to check."
     else:
-        message = "Citations checked: every cited Article/page is among the retrieved chunks."
-    return _result("answered", message, chunks, text, valid, invalid)
+        message = "Verified: every citation is a retrieved chunk and every quote appears in the chunk it cites."
+    return _result("answered", message, chunks, text, valid, invalid, quotes_ok, quotes_bad)
 
 
 # ---------- command line ----------
+
+def quiet_model_loading():
+    """Hide the "Loading weights" progress bar. Only output is silenced: no security or
+    network settings are changed. (The Hugging Face unauthenticated-request warning is left as it is.)"""
+    import logging
+
+    os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+    os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
+    for name in ("huggingface_hub", "transformers", "sentence_transformers"):
+        logging.getLogger(name).setLevel(logging.ERROR)
+    try:
+        from transformers.utils import logging as hf_logging
+        hf_logging.set_verbosity_error()
+        hf_logging.disable_progress_bar()
+    except Exception:
+        pass
+    try:
+        from huggingface_hub.utils import disable_progress_bars
+        disable_progress_bars()
+    except Exception:
+        pass
+
+
+def format_output(result):
+    """The text the command line prints: the answer first, then a short check and the chunks."""
+    lines = []
+    if result["status"] == "answered":
+        lines += ["Answer:", result["answer"].strip()]
+    else:
+        lines += ["Answer:", result["message"]]
+    lines.append("")
+    if result["status"] == "answered":
+        lines.append("Check: " + result["message"])
+    chunks = ", ".join(
+        f"{'Article ' + str(c['article']) if c.get('article') else 'no Article'} p{c['page_number']}"
+        for c in result["chunks"])
+    lines.append("Retrieved: " + chunks)
+    return "\n".join(lines)
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Answer a GDPR question with Gemini from retrieved chunks.")
     parser.add_argument("question", nargs="+", help="the question (quote it)")
     parser.add_argument("--model", default=None,
                         help=f"Gemini model (default: GEMINI_MODEL env var, else {DEFAULT_MODEL})")
+    parser.add_argument("--verbose", action="store_true",
+                        help="show the model-loading progress bar")
     args = parser.parse_args(argv)
 
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # PDF text has curly quotes etc.
+    if not args.verbose:
+        quiet_model_loading()
 
     try:
         result = answer(" ".join(args.question), model=args.model)
@@ -268,14 +359,7 @@ def main(argv=None):
     if result["status"] == "error":
         print(result["message"])
         return 1
-    print(result["answer"] if result["status"] == "answered" else result["message"])
-    print()
-    if result["status"] == "answered":
-        print(result["message"])
-    print("Retrieved chunks:")
-    for c in result["chunks"]:
-        article = f"Article {c['article']}" if c.get("article") else "no Article"
-        print(f"  {article}, page {c['page_number']}  ({c['chunk_id']})")
+    print(format_output(result))
     return 0
 
 

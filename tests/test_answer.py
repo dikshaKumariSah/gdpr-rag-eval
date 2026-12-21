@@ -12,6 +12,8 @@ from answer import (
     article_numbers,
     build_prompt,
     check_citations,
+    check_quotes,
+    format_output,
     find_citations,
 )
 
@@ -23,6 +25,12 @@ CHUNKS = [
     {"chunk_id": "p36_c1", "page_number": 36, "article": 6,
      "text": "Article 6\nLawfulness of processing", "distance": 0.3},
 ]
+
+
+GOOD_ANSWER = (
+    "Personal data is any information about a person who can be identified [Article 4, page 33]. "
+    '"any information relating to an identified or identifiable natural person" [Article 4, page 33]'
+)
 
 
 class FakeModel:
@@ -63,8 +71,7 @@ class FakeSleep:
 # ---------- normal cited answer ----------
 
 def test_normal_answer_with_valid_citations_is_verified():
-    model = FakeModel("Personal data is any information relating to an identified or identifiable "
-                      "natural person [Article 4, page 33].")
+    model = FakeModel(GOOD_ANSWER)
     result = answer("What is personal data?", generate=model, chunks=CHUNKS)
     assert result["status"] == "answered"
     assert result["verified"] is True
@@ -80,6 +87,62 @@ def test_prompt_contains_question_sources_and_their_labels():
     assert "What is personal data?" in prompt
     assert "[Article 4, page 33]" in prompt and "[Article 6, page 36]" in prompt
     assert "ONLY" in prompt and "NOT_FOUND" in prompt
+
+
+# ---------- quotes ----------
+
+def test_quote_missing_from_cited_chunk_is_flagged_unverified():
+    model = FakeModel('Data is anything. "personal data means any pizza" [Article 4, page 33]')
+    result = answer("q", generate=model, chunks=CHUNKS)
+    assert result["verified"] is False
+    assert result["quotes_missing"] == ["personal data means any pizza"]
+    assert "quote" in result["message"]
+
+
+def test_quote_that_is_in_a_different_chunk_than_the_cited_one_is_flagged():
+    found, missing = check_quotes('"Lawfulness of processing" [Article 4, page 33]', CHUNKS)
+    assert found == [] and len(missing) == 1
+
+
+def test_quote_check_ignores_case_line_breaks_and_curly_quotes():
+    chunks = [dict(CHUNKS[0], text="Article 4\n\u2018personal data\u2019 means any\ninformation")]
+    found, missing = check_quotes('\u201cPersonal data\u201d means any information" [Article 4, page 33]', chunks)
+    assert missing == []
+    found, missing = check_quotes('"\'personal data\' means any information" [Article 4, page 33]', chunks)
+    assert found and not missing
+
+
+def test_quote_with_ellipsis_is_checked_part_by_part():
+    found, missing = check_quotes('"any information ... natural person" [Article 4, page 33]', CHUNKS)
+    assert found and not missing
+
+
+def test_answer_without_a_quote_is_unverified():
+    result = answer("q", generate=FakeModel("Personal data is information [Article 4, page 33]."), chunks=CHUNKS)
+    assert result["verified"] is False
+    assert "no quote" in result["message"]
+
+
+def test_prompt_asks_for_plain_english_then_exact_quote():
+    model = FakeModel(GOOD_ANSWER)
+    answer("q", generate=model, chunks=CHUNKS)
+    assert "plain, everyday English" in model.prompts[0] and "exact quote" in model.prompts[0]
+
+
+# ---------- printed output ----------
+
+def test_output_puts_answer_first_then_check_and_short_chunk_list():
+    result = answer("q", generate=FakeModel(GOOD_ANSWER), chunks=CHUNKS)
+    lines = format_output(result).splitlines()
+    assert lines[0] == "Answer:"
+    assert lines[1].startswith("Personal data is any information")
+    assert any(l.startswith("Check: Verified") for l in lines)
+    assert lines[-1] == "Retrieved: Article 4 p33, Article 6 p36"
+
+
+def test_output_for_not_found():
+    result = answer("q", generate=FakeModel("NOT_FOUND"), chunks=CHUNKS)
+    assert format_output(result).splitlines()[:2] == ["Answer:", NOT_FOUND_MESSAGE]
 
 
 # ---------- not found ----------
@@ -102,7 +165,7 @@ def test_no_retrieved_chunks_is_not_found_without_calling_the_model():
 
 def test_made_up_citation_is_flagged_unverified():
     model = FakeModel("Fines can reach 20 million euro [Article 83, page 82]. "
-                      "Processing must be lawful [Article 6, page 36].")
+                      'Processing needs a lawful basis [Article 6, page 36]. "Lawfulness of processing" [Article 6, page 36]')
     result = answer("How high are fines?", generate=model, chunks=CHUNKS)
     assert result["status"] == "answered"
     assert result["verified"] is False
@@ -149,7 +212,7 @@ def test_blank_key_counts_as_missing(monkeypatch):
 # ---------- rate limit (429) ----------
 
 def test_rate_limit_is_retried_once_after_a_short_wait():
-    model = FakeModel(FakeAPIError(429), "Answer [Article 6, page 36]")
+    model = FakeModel(FakeAPIError(429), GOOD_ANSWER)
     sleep = FakeSleep()
     result = answer("q", generate=model, chunks=CHUNKS, sleep=sleep)
     assert result["status"] == "answered" and result["verified"] is True

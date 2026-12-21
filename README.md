@@ -30,11 +30,28 @@ pip install -r requirements.txt
    Experiment 4, no re-ranker). That index stores only page numbers, so each chunk's Article number
    is worked out from the "Article N" headings: a chunk without a heading continues the Article before it.
 2. **Answer.** Gemini gets the question and the 5 chunks, each labelled `[Article N, page P]`. It is told
-   to use only those chunks, to cite every claim as `[Article N, page P]`, and to reply `NOT_FOUND`
+   to use only those chunks and to write two parts: one or two plain-English sentences, then a short exact
+   quote from the law in quotes, each with its `[Article N, page P]` citation. It replies `NOT_FOUND`
    if the chunks do not contain the answer. In that case the program prints "Not found in the retrieved text."
-3. **Check citations.** The code finds every `[Article N, page P]` in the answer. Each pair must
-   match one of the 5 retrieved chunks. If a cited pair was not retrieved, or the answer has no
-   citations, the answer is marked **UNVERIFIED**.
+3. **Check citations and quotes.** The code finds every `[Article N, page P]` in the answer. Each pair must
+   match one of the 5 retrieved chunks, and each quote must appear word for word in the chunk it cites
+   (case, line breaks and curly quotes are ignored). If a cited pair was not retrieved, a quote is not
+   in its chunk, or the answer has no citation or no quote, the answer is marked **UNVERIFIED**.
+
+Example output (the answer comes first, then the check and the retrieved chunks):
+
+```
+Answer:
+A personal data breach must be reported to the supervisory authority without undue delay and, if possible, within 72 hours of becoming aware of it, unless it is unlikely to risk people's rights and freedoms [Article 33, page 52].
+
+"In the case of a personal data breach, the controller shall without undue delay and, where feasible, not later than 72 hours after having become aware of it, notify the personal data breach to the supervisory authority competent in accordance with Article 55, unless the personal data breach is unlikely to result in a risk to the rights and freedoms of natural persons." [Article 33, page 52]
+
+Check: Verified: every citation is a retrieved chunk and every quote appears in the chunk it cites.
+Retrieved: Article 33 p52, Article 34 p52, Article 34 p53, Article 15 p43, Article 70 p77
+```
+
+The "Loading weights" progress bar is hidden in normal runs; add `--verbose` to show it.
+The Hugging Face "unauthenticated requests" warning is not suppressed.
 
    <img width="1234" height="681" alt="image" src="https://github.com/user-attachments/assets/94838fe4-1be8-4690-9fb0-4204630682ff" />
 
