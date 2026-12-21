@@ -51,6 +51,8 @@ On the free tier, Google may use your prompts to improve its products, so do not
 
 `pytest` tests the answer step with a fake model: no network and no real key.
 
+**Demo script.** `.\demo.ps1` (from the project root, in PowerShell) asks three fixed questions with the `.venv` Python, pausing for Enter before each one. Set `$env:GEMINI_API_KEY` first; the script only checks that it is set and never prints it.
+
 **Limitations.**
 - An answer can still be wrong even when every citation passes the check. The check only shows
   that the cited Article and page were among the retrieved chunks. It does not show that the
